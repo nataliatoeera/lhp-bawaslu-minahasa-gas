@@ -98,3 +98,8 @@ function ringkas_(r, nama) {
     diajukan: r.diajukan_at,
   };
 }
+
+// Jalankan sekali dari editor setelah kode memakai layanan Google baru, agar izinnya disetujui.
+function izinkan() {
+  return 'ok';
+}

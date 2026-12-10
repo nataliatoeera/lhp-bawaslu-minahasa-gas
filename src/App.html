@@ -159,14 +159,14 @@ async function halamanDashboard() {
   } catch (e) { galatHalaman(e); }
 }
 
-function tabelLhp(rows) {
+function tabelLhp(rows, tautan = 'Lihat') {
   if (!rows.length) return '<p class="muted">Belum ada data.</p>';
   return `<div class="tabel-bungkus"><table>
     <thead><tr><th>Nomor</th><th>Tanggal kegiatan</th><th>Jenis</th><th>Ringkasan</th><th>Penyusun</th><th>Status</th><th></th></tr></thead>
     <tbody>${rows.map((r) => `<tr>
       <td>${esc(r.nomor || '-')}</td><td>${esc(rentang(r.mulai, r.selesai))}</td><td>${esc(KONFIG.jenis[r.jenis] || r.jenis)}</td>
       <td>${esc(r.ringkasan)}</td><td>${esc(r.penyusun)}</td><td>${badge(r.status)}</td>
-      <td><a href="#" data-go="lihat:${esc(r.id)}">Lihat</a></td></tr>`).join('')}</tbody>
+      <td><a href="#" data-go="lihat:${esc(r.id)}">${tautan}</a></td></tr>`).join('')}</tbody>
   </table></div>`;
 }
 

@@ -138,9 +138,18 @@ function api_ambilLhp(token, id) {
     } else nilai[f.k] = v;
   });
 
-  const penyusun = Db.cari('users', 'id', r.penyusun_id);
+  const orang = (uid) => {
+    const x = uid ? Db.cari('users', 'id', uid) : null;
+    return x ? x.nama : '';
+  };
+  const sekre = ['sekretariat', 'admin'].includes(u.role);
+  const milikSendiri = r.penyusun_id === u.id;
   const bisaUbah =
-    r.penyusun_id === u.id && ['draft', 'perlu_perbaikan'].includes(r.status);
+    milikSendiri && ['draft', 'perlu_perbaikan'].includes(r.status);
+
+  // Hasil checklist = kumpulan baris dengan waktu terakhir
+  const cek = Db.semua('checklist').filter((c) => c.lhp_id === r.id);
+  const waktuAkhir = cek.reduce((m, c) => (c.waktu > m ? c.waktu : m), '');
 
   return {
     id: r.id,
@@ -148,10 +157,28 @@ function api_ambilLhp(token, id) {
     status: r.status,
     nomor: r.nomor_lhp,
     catatan: r.catatan_verifikasi,
-    penyusun: penyusun ? penyusun.nama : '-',
+    penyusun: orang(r.penyusun_id),
+    verifikator: orang(r.verifikator_id),
     nilai,
     html,
-    izin: { ubah: bisaUbah, ajukan: bisaUbah },
+    butir: checklistJenis_(r.jenis).map((b) => ({ k: b.k, label: b.label })),
+    hasilChecklist: cek
+      .filter((c) => c.waktu === waktuAkhir)
+      .map((c) => ({
+        butir: c.butir,
+        sesuai: c.sesuai === '1',
+        keterangan: c.keterangan,
+      })),
+    izin: {
+      ubah: bisaUbah,
+      ajukan: bisaUbah,
+      verifikasi:
+        sekre &&
+        r.status === 'diajukan' &&
+        (APP.VERIFIKASI_SENDIRI || !milikSendiri),
+      pdf: r.status === 'terverifikasi' && !!r.pdf_file_id,
+      buatUlangPdf: sekre && r.status === 'terverifikasi' && !r.pdf_file_id,
+    },
   };
 }
 

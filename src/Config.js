@@ -43,8 +43,8 @@ const STATUS = {
 
 // Dipakai di tahap penomoran. Isi kode Pemilihan yang benar.
 const KODE_NOMOR = {
-  pemilu: 'PM.01.00',
-  pemilihan: 'PM.XX.XX',
+  pemilu: 'PM.01.03',
+  pemilihan: 'PM.01.03',
   pdpb: 'PM.01.03',
 };
 
@@ -320,3 +320,30 @@ const FORM = [
     ],
   },
 ];
+
+const CHECKLIST = [
+  {
+    k: 'pengawas',
+    label: 'Data pengawas (nama, jabatan, surat tugas, alamat) lengkap',
+  },
+  {
+    k: 'kegiatan',
+    label:
+      'Kegiatan pengawasan (bentuk, tujuan, sasaran, waktu, tempat) lengkap',
+  },
+  {
+    k: 'uraian',
+    label: 'Uraian singkat hasil pengawasan jelas, faktual, dan runtut',
+  },
+  {
+    k: 'dugaan',
+    label:
+      'Informasi dugaan pelanggaran dan potensi sengketa sesuai (atau dikosongkan bila nihil)',
+    jenis: ['pemilu', 'pemilihan'],
+  },
+  { k: 'format', label: 'Format dan tata bahasa sesuai formulir' },
+];
+
+function checklistJenis_(jenis) {
+  return CHECKLIST.filter((b) => !b.jenis || b.jenis.includes(jenis));
+}

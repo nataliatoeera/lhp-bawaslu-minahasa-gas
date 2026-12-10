@@ -129,23 +129,144 @@ async function halamanDetail(id) {
       return isi ? `<section class="detail-bagian"><h3>${esc(b.judul)}</h3>${isi}</section>` : '';
     }).join('');
 
+    const hasil = d.hasilChecklist.length ? `
+      <section class="detail-bagian"><h3>Hasil verifikasi${d.verifikator ? ' oleh ' + esc(d.verifikator) : ''}</h3>
+        <ul class="cek-daftar">${d.hasilChecklist.map((c) => `<li><span class="${c.sesuai ? 'ok' : 'tdk'}">${c.sesuai ? '✔' : '✘'}</span> ${esc(c.butir)}${c.keterangan ? ` <span class="muted">(${esc(c.keterangan)})</span>` : ''}</li>`).join('')}</ul>
+      </section>` : '';
+
+    const formVerif = d.izin.verifikasi ? `
+      <form id="form-verif" class="bagian-form" data-id="${esc(d.id)}">
+        <h3>Verifikasi LHP</h3>
+        ${d.butir.map((b) => `<div class="butir">
+          <label class="cek"><input type="checkbox" name="cek_${esc(b.k)}"><span>${esc(b.label)}</span></label>
+          <input name="ket_${esc(b.k)}" placeholder="Keterangan (opsional)"></div>`).join('')}
+        <label>Catatan (wajib jika dikembalikan)<textarea name="catatan" rows="3"></textarea></label>
+        <div class="aksi-form">
+          <button type="button" class="tombol" data-aksi="verif" data-hasil="lolos">Lolos &amp; terbitkan nomor</button>
+          <button type="button" class="tombol bahaya" data-aksi="verif" data-hasil="kembalikan">Kembalikan</button>
+        </div>
+        <div id="konfirmasi-verif" class="info" hidden></div>
+        <div id="galat-verif"></div>
+      </form>` : '';
+
+    const pdf = d.izin.pdf ? `<button type="button" class="tombol" data-aksi="unduh-pdf" data-id="${esc(d.id)}">Unduh PDF Final</button>`
+      : d.izin.buatUlangPdf ? `<button type="button" class="tombol" data-aksi="buat-ulang-pdf" data-id="${esc(d.id)}">Buat ulang PDF</button>` : '';
+
     kerangka('LHP ' + (KONFIG.jenis[d.jenis] || ''), `
       <div class="detail-kepala">${badge(d.status)}
         <span class="muted">Nomor: ${esc(d.nomor || 'belum diterbitkan')} · Penyusun: ${esc(d.penyusun)}</span></div>
+      ${d.status === 'terverifikasi' ? '<div class="info">LHP ini sudah final dan terkunci.</div>' : ''}
       ${d.status === 'perlu_perbaikan' && d.catatan ? `<div class="galat"><b>Catatan verifikator:</b> ${esc(d.catatan)}</div>` : ''}
       <div class="aksi-form">
         ${d.izin.ubah ? `<a href="#" class="tombol sekunder" data-go="ubah:${esc(d.id)}">Ubah</a>` : ''}
         ${d.izin.ajukan ? '<button type="button" class="tombol" data-aksi="ajukan">Ajukan</button>' : ''}
-        <a href="#" class="tombol sekunder" data-go="lhp:${esc(d.jenis)}">Kembali</a>
+        ${pdf}
+        <a href="#" class="tombol sekunder" data-go="${S.halaman === 'verifikasi' ? 'verifikasi' : 'lhp:' + esc(d.jenis)}">Kembali</a>
       </div>
       <div id="konfirmasi-ajukan" class="info" hidden>
         Ajukan LHP ini untuk verifikasi? Setelah diajukan, LHP tidak bisa diubah.
         <button type="button" class="tombol" data-aksi="ajukan-ya" data-id="${esc(d.id)}">Ya, ajukan</button>
         <button type="button" class="tombol sekunder" data-aksi="ajukan-batal">Batal</button>
       </div>
-      <div class="detail">${bagian}</div>`);
+      <div class="detail">${bagian}${hasil}</div>
+      ${formVerif}`);
   } catch (e) { galatHalaman(e); }
 }
+
+function ambilVerif(f) {
+  const cek = {};
+  const ket = {};
+  f.querySelectorAll('input[type=checkbox]').forEach((c) => { cek[c.name.slice(4)] = c.checked; });
+  f.querySelectorAll('input[name^="ket_"]').forEach((i) => { ket[i.name.slice(4)] = i.value; });
+  return { cek, ket, catatan: f.elements.catatan.value };
+}
+
+const daftarGalat = (arr) => `<div class="galat"><ul>${arr.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>`;
+
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+  const aksi = a.dataset.aksi;
+
+  if (aksi === 'verif') {
+    const f = $('#form-verif');
+    const hasil = a.dataset.hasil;
+    const data = ambilVerif(f);
+    const galat = $('#galat-verif');
+    galat.innerHTML = '';
+    if (hasil === 'lolos' && Object.values(data.cek).some((v) => !v)) {
+      galat.innerHTML = daftarGalat(['Semua butir harus sesuai sebelum nomor diterbitkan. Jika ada yang belum sesuai, pilih "Kembalikan".']);
+      return;
+    }
+    if (hasil === 'kembalikan' && !data.catatan.trim()) {
+      galat.innerHTML = daftarGalat(['Catatan wajib diisi jika LHP dikembalikan.']);
+      return;
+    }
+    const k = $('#konfirmasi-verif');
+    k.hidden = false;
+    k.innerHTML = (hasil === 'lolos'
+      ? 'Terbitkan nomor dan buat PDF final? Setelah ini LHP terkunci dan tidak bisa diubah. '
+      : 'Kembalikan LHP ke penyusun untuk diperbaiki? ')
+      + `<button type="button" class="tombol" data-aksi="verif-ya" data-hasil="${hasil}">Ya</button> `
+      + '<button type="button" class="tombol sekunder" data-aksi="verif-batal">Batal</button>';
+  }
+
+  if (aksi === 'verif-batal') $('#konfirmasi-verif').hidden = true;
+
+  if (aksi === 'verif-ya') {
+    const f = $('#form-verif');
+    const hasil = a.dataset.hasil;
+    const data = ambilVerif(f);
+    const k = $('#konfirmasi-verif');
+    document.querySelectorAll('#form-verif button').forEach((b) => { b.disabled = true; });
+    k.innerHTML = hasil === 'lolos'
+      ? 'Memproses: nomor diterbitkan dan PDF final dibuat. Mohon tunggu, bisa sampai satu menit.'
+      : 'Memproses...';
+    try {
+      const h = await api('api_verifikasiLhp', S.token, f.dataset.id, hasil, data.cek, data.ket, data.catatan);
+      if (!h.ok) {
+        $('#galat-verif').innerHTML = daftarGalat(h.galat);
+        k.hidden = true;
+        document.querySelectorAll('#form-verif button').forEach((b) => { b.disabled = false; });
+        return;
+      }
+      await halamanDetail(f.dataset.id);
+      info(h.pesan);
+    } catch (err) {
+      k.innerHTML = 'Gagal memproses. Muat ulang halaman untuk melihat status terbaru.';
+    }
+  }
+
+  if (aksi === 'unduh-pdf' || aksi === 'buat-ulang-pdf') {
+    const awal = a.textContent;
+    a.disabled = true;
+    a.textContent = aksi === 'unduh-pdf' ? 'Menyiapkan...' : 'Membuat PDF...';
+    try {
+      if (aksi === 'buat-ulang-pdf') {
+        await api('api_buatUlangPdf', S.token, a.dataset.id);
+        await halamanDetail(a.dataset.id);
+        info('PDF berhasil dibuat.');
+        return;
+      }
+      const h = await api('api_unduhPdf', S.token, a.dataset.id);
+      const bin = atob(h.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const tautan = document.createElement('a');
+      tautan.href = url;
+      tautan.download = h.nama;
+      document.body.appendChild(tautan);
+      tautan.click();
+      tautan.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      info('Gagal memproses PDF. Coba lagi.');
+    } finally {
+      if (a.isConnected) { a.disabled = false; a.textContent = awal; }
+    }
+  }
+});
 
 /* ---------- Penanganan klik dan kirim ---------- */
 document.addEventListener('click', async (e) => {

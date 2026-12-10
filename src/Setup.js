@@ -98,7 +98,7 @@ function buatBanyakPengguna() {
   wajibModeSetup_();
 
   const daftarPengguna = [
-    {
+    /*{
       nip: '197001012000011001',
       nama: 'El Shaddai Langi',
       role: 'admin',
@@ -107,7 +107,13 @@ function buatBanyakPengguna() {
     {
       nip: '197001012000011002',
       nama: 'Angelica Wangkai',
-      role: 'panwascam',
+      role: 'sekretariat',
+      password: 'Password123!',
+    },*/
+    {
+      nip: '197001012000011003',
+      nama: 'Clint Langi',
+      role: 'sekretariat',
       password: 'Password123!',
     },
   ];
