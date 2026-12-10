@@ -1,0 +1,233 @@
+<script>
+const S = { token: null, pengguna: null, menu: [], filter: {} };
+const $ = (s) => document.querySelector(s);
+const KONFIG = JSON.parse($('#app').dataset.konfig);
+const LOGO = $('#app').dataset.logo || '';
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const tgl = (iso) => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return d + ' ' + BLN[m - 1] + ' ' + y; };
+const rentang = (a, b) => (!a ? '-' : !b || b === a ? tgl(a) : tgl(a) + ' s.d. ' + tgl(b));
+const badge = (s) => `<span class="badge b-${esc(s)}">${esc(KONFIG.status[s] || s)}</span>`;
+
+const simpan = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} };
+const baca = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+
+const IKON = {
+  sekretariat: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/>',
+  default: '<circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>',
+};
+
+function api(nama, ...args) {
+  return new Promise((ok, gagal) => {
+    google.script.run
+      .withSuccessHandler(ok)
+      .withFailureHandler((e) => {
+        if (String((e && e.message) || e).includes('SESI_HABIS')) keluarLokal('Sesi berakhir. Silakan masuk lagi.');
+        gagal(e);
+      })[nama](...args);
+  });
+}
+
+function keluarLokal(pesan) {
+  S.token = null; S.pengguna = null; S.menu = [];
+  simpan('token', null); simpan('halaman', null);
+  tampilBeranda(pesan);
+}
+
+/* ---------- Halaman awal dan login ---------- */
+function tampilBeranda(pesan) {
+  const kartu = KONFIG.peran.filter((p) => p.kartu);
+  const admin = KONFIG.peran.find((p) => p.kunci === 'administrator');
+  $('#app').innerHTML = `
+    <main class="halaman-tengah lebar">
+      <div class="judul-tengah">
+        ${LOGO ? `<img class="logo" src="${LOGO}" alt="Bawaslu Kabupaten Minahasa">` : ''}
+        <h1>${esc(KONFIG.nama)}</h1>
+        <p class="muted">Pilih peran Anda untuk masuk</p>
+      </div>
+      ${pesan ? `<div class="galat">${esc(pesan)}</div>` : ''}
+      <div class="kartu-grid">
+        ${kartu.map((p) => `
+          <a class="kartu" href="#" data-go="peran:${esc(p.kunci)}">
+            <span class="ikon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IKON[p.kunci] || IKON.default}</svg></span>
+            <span class="kartu-judul">${esc(p.label)}</span>
+            <span class="kartu-ket">${esc(p.ket)}</span>
+          </a>`).join('')}
+      </div>
+      ${admin ? '<p class="tautan-admin"><a href="#" data-go="peran:administrator">Masuk sebagai Administrator</a></p>' : ''}
+    </main>`;
+}
+
+function tampilLogin(peran) {
+  const p = KONFIG.peran.find((x) => x.kunci === peran);
+  if (!p) return tampilBeranda();
+  $('#app').innerHTML = `
+    <main class="halaman-tengah">
+      <div class="panel">
+        <div class="muted">Masuk sebagai</div>
+        <h2>${esc(p.label)}</h2>
+        <div id="galat" class="galat" hidden></div>
+        <form id="form-login" data-peran="${esc(peran)}">
+          <label>NIP<input name="nip" inputmode="numeric" autocomplete="username" required autofocus></label>
+          <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
+          <div class="baris-aksi">
+            <a href="#" data-go="beranda">Ganti peran</a>
+            <button class="tombol" type="submit">Masuk</button>
+          </div>
+        </form>
+      </div>
+    </main>`;
+}
+
+async function kirimLogin(form) {
+  const tombol = form.querySelector('button');
+  const galat = $('#galat');
+  tombol.disabled = true; tombol.textContent = 'Memeriksa...'; galat.hidden = true;
+  try {
+    const h = await api('api_login', form.nip.value, form.password.value, form.dataset.peran);
+    if (!h.ok) { galat.textContent = h.pesan; galat.hidden = false; return; }
+    S.token = h.token; S.pengguna = h.pengguna; S.menu = h.menu;
+    simpan('token', h.token);
+    buka('dashboard');
+  } catch (e) {
+    galat.textContent = 'Tidak dapat menghubungi server. Coba lagi.'; galat.hidden = false;
+  } finally {
+    tombol.disabled = false; tombol.textContent = 'Masuk';
+  }
+}
+
+/* ---------- Kerangka setelah login ---------- */
+function navHtml() {
+  return S.menu.map((m) => {
+    if (!m.grup) return `<a href="#" class="nav-btn" data-go="${esc(m.id)}">${esc(m.label)}</a>`;
+    return `<div class="dd"><button type="button" class="nav-btn" data-dd>${esc(m.label)} ▾</button><div class="dd-isi">${
+      m.grup.map((g) => `<div class="dd-judul">${esc(g.judul)}</div>` +
+        g.item.map((i) => `<a href="#" class="dd-link" data-go="${esc(i.id)}">${esc(i.label)}</a>`).join('')).join('')
+    }</div></div>`;
+  }).join('');
+}
+
+function kerangka(judul, isi) {
+  $('#app').innerHTML = `
+    <header class="atas"><div class="atas-dalam">
+      ${LOGO ? `<img class="logo-kecil" src="${LOGO}" alt="Bawaslu Minahasa">` : ''}
+      <button class="hamburger" data-aksi="nav" aria-label="Menu">☰</button>
+      <nav class="nav" id="nav">${navHtml()}</nav>
+      <div class="pengguna"><span>${esc(S.pengguna.nama)}<small>${esc(S.pengguna.peran)}</small></span><a href="#" data-aksi="keluar">Keluar</a></div>
+    </div></header>
+    <main class="isi"><h1>${esc(judul)}</h1><div id="pesan"></div>${isi}</main>`;
+}
+
+function info(teks) {
+  const el = $('#pesan');
+  if (!el) return;
+  el.innerHTML = `<div class="info">${esc(teks)}</div>`;
+  setTimeout(() => { el.innerHTML = ''; }, 5000);
+}
+
+function galatHalaman(e) {
+  const m = String((e && e.message) || e);
+  if (m.includes('SESI_HABIS')) return;
+  const teks = m.includes('DILARANG') ? 'Anda tidak berhak melakukan ini.'
+    : m.includes('TIDAK_ADA') ? 'Data tidak ditemukan.' : 'Gagal memuat data. Coba lagi.';
+  const el = $('#hasil') || $('#pesan');
+  if (el) el.innerHTML = `<div class="galat">${esc(teks)}</div>`;
+}
+
+function buka(id) {
+    if (id === 'beranda') return tampilBeranda();
+    if (id.startsWith('peran:')) return tampilLogin(id.slice(6));
+    if (!S.token) return tampilBeranda();
+    simpan('halaman', id);
+    if (id === 'dashboard') return halamanDashboard();
+    if (id.startsWith('lhp:')) return halamanLhp(id.slice(4));
+    if (id === 'verifikasi') return halamanVerifikasi();
+    if (id.startsWith('baru:')) return halamanForm(id.slice(5), null);
+    if (id.startsWith('ubah:')) return halamanForm(null, id.slice(5));
+    if (id.startsWith('lihat:')) return halamanDetail(id.slice(6));
+    kerangka(id.charAt(0).toUpperCase() + id.slice(1), '<p class="muted">Halaman ini dikerjakan pada tahap berikutnya.</p>');
+}
+
+/* ---------- Halaman ---------- */
+async function halamanDashboard() {
+  kerangka('Dashboard', '<p class="muted">Memuat...</p>');
+  try {
+    const d = await api('api_ringkasan', S.token);
+    const kartu = [['Total LHP', d.total], ['Draft', d.status.draft], ['Menunggu verifikasi', d.status.diajukan],
+      ['Perlu perbaikan', d.status.perlu_perbaikan], ['Terverifikasi (final)', d.status.terverifikasi]];
+    kerangka('Dashboard', `<div class="stat-grid">${kartu.map(([l, n]) => `<div class="stat"><div class="muted">${esc(l)}</div><div class="angka">${n}</div></div>`).join('')}</div>`);
+  } catch (e) { galatHalaman(e); }
+}
+
+function tabelLhp(rows) {
+  if (!rows.length) return '<p class="muted">Belum ada data.</p>';
+  return `<div class="tabel-bungkus"><table>
+    <thead><tr><th>Nomor</th><th>Tanggal kegiatan</th><th>Jenis</th><th>Ringkasan</th><th>Penyusun</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td>${esc(r.nomor || '-')}</td><td>${esc(rentang(r.mulai, r.selesai))}</td><td>${esc(KONFIG.jenis[r.jenis] || r.jenis)}</td>
+      <td>${esc(r.ringkasan)}</td><td>${esc(r.penyusun)}</td><td>${badge(r.status)}</td>
+      <td><a href="#" data-go="lihat:${esc(r.id)}">Lihat</a></td></tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+async function halamanLhp(jenis) {
+  const f = S.filter[jenis] || {};
+  const opsi = Object.entries(KONFIG.status).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  kerangka('LHP ' + (KONFIG.jenis[jenis] || ''), `
+    <form id="form-cari" class="cari" data-jenis="${esc(jenis)}">
+      <input name="q" placeholder="Nomor, isi uraian, tempat, atau nama pengawas..." value="${esc(f.q)}">
+      <input name="dari" type="date" title="Dari tanggal" value="${esc(f.dari)}">
+      <input name="sampai" type="date" title="Sampai tanggal" value="${esc(f.sampai)}">
+      <select name="status"><option value="">Semua status</option>${opsi}</select>
+      <button class="tombol" type="submit">Cari</button>
+      <button class="tombol sekunder" type="button" data-aksi="reset" data-jenis="${esc(jenis)}">Reset</button>
+      <a href="#" class="tombol sekunder" data-go="baru:${esc(jenis)}">+ Buat LHP</a>
+    </form>
+    <div id="hasil"><p class="muted">Memuat...</p></div>`);
+  try { $('#hasil').innerHTML = tabelLhp(await api('api_daftarLhp', S.token, jenis, f)); } catch (e) { galatHalaman(e); }
+}
+
+async function halamanVerifikasi() {
+  kerangka('Verifikasi', '<p class="muted">LHP yang sudah diajukan dan menunggu verifikasi.</p><div id="hasil"><p class="muted">Memuat...</p></div>');
+  try { $('#hasil').innerHTML = tabelLhp(await api('api_daftarVerifikasi', S.token)); } catch (e) { galatHalaman(e); }
+}
+
+/* ---------- Penanganan klik dan form ---------- */
+document.addEventListener('click', (e) => {
+  const dd = e.target.closest('[data-dd]');
+  if (dd) { e.preventDefault(); dd.parentElement.classList.toggle('buka'); return; }
+  document.querySelectorAll('.dd.buka').forEach((x) => x.classList.remove('buka'));
+
+  const go = e.target.closest('[data-go]');
+  if (go) { e.preventDefault(); buka(go.dataset.go); return; }
+
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+  e.preventDefault();
+  if (a.dataset.aksi === 'nav') $('#nav').classList.toggle('buka');
+  if (a.dataset.aksi === 'keluar') { api('api_keluar', S.token).catch(() => {}); keluarLokal(); }
+  if (a.dataset.aksi === 'reset') { S.filter[a.dataset.jenis] = {}; halamanLhp(a.dataset.jenis); }
+  if (a.dataset.aksi === 'buat') info('Form pembuatan LHP dikerjakan pada tahap 3.');
+});
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (f.id === 'form-login') kirimLogin(f);
+  if (f.id === 'form-cari') {
+    S.filter[f.dataset.jenis] = { q: f.q.value, dari: f.dari.value, sampai: f.sampai.value, status: f.status.value };
+    halamanLhp(f.dataset.jenis);
+  }
+});
+
+/* ---------- Mulai ---------- */
+(async function mulai() {
+  const t = baca('token');
+  if (!t) return tampilBeranda();
+  try {
+    const h = await api('api_saya', t);
+    S.token = t; S.pengguna = h.pengguna; S.menu = h.menu;
+    buka(baca('halaman') || 'dashboard');
+  } catch (e) { tampilBeranda(); }
+})();
+</script>

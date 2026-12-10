@@ -1,0 +1,203 @@
+<script>
+/* ---------- Spesifikasi form (dari server) ---------- */
+const fieldsUntuk = (jenis) => {
+  const hasil = [];
+  KONFIG.form.forEach((b) => {
+    if (b.jenis && !b.jenis.includes(jenis)) return;
+    b.isi.forEach((f) => { if (!f.jenis || f.jenis.includes(jenis)) hasil.push(f); });
+  });
+  return hasil;
+};
+const bagianUntuk = (jenis) => KONFIG.form
+  .filter((b) => !b.jenis || b.jenis.includes(jenis))
+  .map((b) => ({ judul: b.judul, petunjuk: b.petunjuk, isi: b.isi.filter((f) => !f.jenis || f.jenis.includes(jenis)) }))
+  .filter((b) => b.isi.length);
+const labelField = (f, jenis) => (f.labelJenis && f.labelJenis[jenis]) || f.label;
+const cariField = (k) => { for (const b of KONFIG.form) for (const f of b.isi) if (f.k === k) return f; return null; };
+
+/* ---------- Menggambar form ---------- */
+function barisDaftar(f, r, pertama) {
+  return `<div class="baris-daftar">${f.kolom.map((c) =>
+    `<input class="kol" data-kol="${esc(c.k)}" type="${c.tipe === 'tanggal' ? 'date' : 'text'}"
+      placeholder="${esc(c.label)}" title="${esc(c.label)}" value="${esc(r[c.k] || '')}"
+      ${pertama && f.wajib && c.wajib ? 'required' : ''}>`).join('')}
+    <button type="button" class="tautan-hapus" data-aksi="hapus-baris">Hapus</button></div>`;
+}
+
+function daftarHtml(f, label, nilai) {
+  const rows = nilai && nilai.length ? nilai : [{}];
+  return `<div class="daftar-bungkus"><label>${esc(label)}${f.wajib ? ' *' : ''}</label>
+    <div class="daftar" data-k="${esc(f.k)}">${rows.map((r, i) => barisDaftar(f, r, i === 0)).join('')}</div>
+    <button type="button" class="tautan-tambah" data-aksi="tambah-baris">+ ${esc(f.tambah || 'Tambah')}</button></div>`;
+}
+
+function renderField(f, jenis, nilai) {
+  const label = labelField(f, jenis) + (f.wajib && f.tipe !== 'daftar' ? ' *' : '');
+  const v = nilai[f.k];
+  const req = f.wajib ? 'required' : '';
+  switch (f.tipe) {
+    case 'daftar': return daftarHtml(f, labelField(f, jenis), v);
+    case 'area': return `<label>${esc(label)}<textarea name="${esc(f.k)}" rows="${f.baris || 2}" ${req}>${esc(v || '')}</textarea></label>`;
+    case 'uraian': return `<label>${esc(label)}<textarea name="${esc(f.k)}" rows="6" ${req}>${esc(v || '')}</textarea></label>`;
+    case 'tanggal': return `<label>${esc(label)}<input type="date" name="${esc(f.k)}" value="${esc(v || '')}" ${req}></label>`;
+    default: return `<label>${esc(label)}<input type="text" name="${esc(f.k)}" value="${esc(v || '')}" ${req}></label>`;
+  }
+}
+
+async function halamanForm(jenisBaru, id) {
+  kerangka(id ? 'Ubah LHP' : 'Buat LHP ' + (KONFIG.jenis[jenisBaru] || ''), '<p class="muted">Memuat...</p>');
+  let jenis = jenisBaru;
+  let nilai = {};
+
+  if (id) {
+    try {
+      const d = await api('api_ambilLhp', S.token, id);
+      if (!d.izin.ubah) return buka('lihat:' + id);
+      jenis = d.jenis;
+      nilai = d.nilai;
+    } catch (e) { return galatHalaman(e); }
+  } else if (!KONFIG.jenis[jenis]) {
+    return buka('dashboard');
+  }
+  if (!nilai.kota_laporan) nilai.kota_laporan = KONFIG.kota;
+
+  const bagian = bagianUntuk(jenis).map((b) => `
+    <fieldset class="bagian-form"><legend>${esc(b.judul)}</legend>
+      ${b.petunjuk ? `<p class="muted">${esc(b.petunjuk)}</p>` : ''}
+      ${b.isi.map((f) => renderField(f, jenis, nilai)).join('')}
+    </fieldset>`).join('');
+
+  kerangka((id ? 'Ubah LHP ' : 'Buat LHP ') + KONFIG.jenis[jenis], `
+    <div class="info">Cara menulis kolom uraian: awali baris dengan <b>-</b> untuk poin, atau <b>1.</b> <b>2.</b> untuk nomor.
+      Pisahkan paragraf dengan baris kosong. Lanjutan sebuah butir diketik di baris baru dengan awalan dua spasi.</div>
+    <div id="galat-form"></div>
+    <form id="form-lhp" data-jenis="${esc(jenis)}" data-id="${esc(id || '')}">
+      ${bagian}
+      <div class="aksi-form">
+        <button class="tombol" type="submit">Simpan draft</button>
+        <a href="#" class="tombol sekunder" data-go="${id ? 'lihat:' + esc(id) : 'lhp:' + esc(jenis)}">Batal</a>
+      </div>
+    </form>`);
+}
+
+function ambilNilai(form, jenis) {
+  const out = {};
+  fieldsUntuk(jenis).forEach((f) => {
+    if (f.tipe === 'daftar') {
+      out[f.k] = [...form.querySelectorAll(`.daftar[data-k="${f.k}"] .baris-daftar`)].map((b) => {
+        const o = {};
+        b.querySelectorAll('.kol').forEach((i) => { o[i.dataset.kol] = i.value; });
+        return o;
+      });
+    } else {
+      const el = form.elements[f.k];
+      out[f.k] = el ? el.value : '';
+    }
+  });
+  return out;
+}
+
+/* ---------- Halaman detail ---------- */
+const itemDetail = (label, isi) => `<div class="detail-item"><div class="muted">${esc(label)}</div>${isi}</div>`;
+
+function tampilField(f, d) {
+  const label = labelField(f, d.jenis);
+  const v = d.nilai[f.k];
+
+  if (f.tipe === 'daftar') {
+    if (!v || !v.length) return '';
+    const baris = v.map((r) => '<li>' + f.kolom
+      .map((c) => (!r[c.k] ? '' : c.tipe === 'tanggal' ? esc(tgl(r[c.k])) : esc(r[c.k])))
+      .filter(Boolean).join(', ') + '</li>').join('');
+    return itemDetail(label, `<ol class="isi-lhp">${baris}</ol>`);
+  }
+  if (!v) return '';
+  if (f.k === 'tanggal_selesai') return '';
+  if (f.k === 'tanggal_mulai') return itemDetail('Hari/tanggal', esc(rentang(d.nilai.tanggal_mulai, d.nilai.tanggal_selesai)));
+  if (f.tipe === 'tanggal') return itemDetail(label, esc(tgl(v)));
+  // HTML ini dibuat server dari teks yang sudah di-escape (dariTeks_), bukan dari kiriman browser
+  if (f.tipe === 'uraian') return itemDetail(label, `<div class="isi-lhp">${d.html[f.k]}</div>`);
+  return itemDetail(label, `<div class="teks">${esc(v)}</div>`);
+}
+
+async function halamanDetail(id) {
+  kerangka('Detail LHP', '<p class="muted">Memuat...</p>');
+  try {
+    const d = await api('api_ambilLhp', S.token, id);
+    const bagian = bagianUntuk(d.jenis).map((b) => {
+      const isi = b.isi.map((f) => tampilField(f, d)).join('');
+      return isi ? `<section class="detail-bagian"><h3>${esc(b.judul)}</h3>${isi}</section>` : '';
+    }).join('');
+
+    kerangka('LHP ' + (KONFIG.jenis[d.jenis] || ''), `
+      <div class="detail-kepala">${badge(d.status)}
+        <span class="muted">Nomor: ${esc(d.nomor || 'belum diterbitkan')} · Penyusun: ${esc(d.penyusun)}</span></div>
+      ${d.status === 'perlu_perbaikan' && d.catatan ? `<div class="galat"><b>Catatan verifikator:</b> ${esc(d.catatan)}</div>` : ''}
+      <div class="aksi-form">
+        ${d.izin.ubah ? `<a href="#" class="tombol sekunder" data-go="ubah:${esc(d.id)}">Ubah</a>` : ''}
+        ${d.izin.ajukan ? '<button type="button" class="tombol" data-aksi="ajukan">Ajukan</button>' : ''}
+        <a href="#" class="tombol sekunder" data-go="lhp:${esc(d.jenis)}">Kembali</a>
+      </div>
+      <div id="konfirmasi-ajukan" class="info" hidden>
+        Ajukan LHP ini untuk verifikasi? Setelah diajukan, LHP tidak bisa diubah.
+        <button type="button" class="tombol" data-aksi="ajukan-ya" data-id="${esc(d.id)}">Ya, ajukan</button>
+        <button type="button" class="tombol sekunder" data-aksi="ajukan-batal">Batal</button>
+      </div>
+      <div class="detail">${bagian}</div>`);
+  } catch (e) { galatHalaman(e); }
+}
+
+/* ---------- Penanganan klik dan kirim ---------- */
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+  const aksi = a.dataset.aksi;
+
+  if (aksi === 'tambah-baris') {
+    const wadah = a.closest('.daftar-bungkus').querySelector('.daftar');
+    wadah.insertAdjacentHTML('beforeend', barisDaftar(cariField(wadah.dataset.k), {}, false));
+  }
+  if (aksi === 'hapus-baris') {
+    const baris = a.closest('.baris-daftar');
+    if (baris.parentElement.querySelectorAll('.baris-daftar').length > 1) baris.remove();
+    else baris.querySelectorAll('.kol').forEach((i) => { i.value = ''; });
+  }
+  if (aksi === 'ajukan') $('#konfirmasi-ajukan').hidden = false;
+  if (aksi === 'ajukan-batal') $('#konfirmasi-ajukan').hidden = true;
+  if (aksi === 'ajukan-ya') {
+    a.disabled = true;
+    try {
+      await api('api_ajukanLhp', S.token, a.dataset.id);
+      await buka('lihat:' + a.dataset.id);
+      info('LHP berhasil diajukan untuk verifikasi.');
+    } catch (err) {
+      a.disabled = false;
+      galatHalaman(err);
+    }
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+  if (f.id !== 'form-lhp') return;
+  e.preventDefault();
+
+  const tombol = f.querySelector('button[type=submit]');
+  const kotak = $('#galat-form');
+  tombol.disabled = true; tombol.textContent = 'Menyimpan...'; kotak.innerHTML = '';
+  try {
+    const h = await api('api_simpanLhp', S.token, f.dataset.jenis, f.dataset.id, ambilNilai(f, f.dataset.jenis));
+    if (!h.ok) {
+      kotak.innerHTML = `<div class="galat"><ul>${h.galat.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>`;
+      kotak.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    await buka('lihat:' + h.id);
+    info('Draft berhasil disimpan.');
+  } catch (err) {
+    kotak.innerHTML = '<div class="galat">Gagal menyimpan. Coba lagi.</div>';
+  } finally {
+    if (tombol.isConnected) { tombol.disabled = false; tombol.textContent = 'Simpan draft'; }
+  }
+});
+</script>
