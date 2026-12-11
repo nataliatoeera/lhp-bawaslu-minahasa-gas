@@ -125,11 +125,15 @@ function api_verifikasiLhp(token, id, aksi, cek, ket, catatan) {
 
   // PDF dibuat di luar kunci karena bisa lama; kegagalannya tidak membatalkan nomor
   let pdf = true;
+  let alasan = '';
   try {
     simpanPdf_(id);
   } catch (err) {
     console.error(err);
     pdf = false;
+    const m = String((err && err.message) || err);
+    if (m.indexOf('TEMPLATE:') === 0)
+      alasan = ' Penyebab: ' + m.slice(9).trim();
   }
   return {
     ok: true,
@@ -138,7 +142,9 @@ function api_verifikasiLhp(token, id, aksi, cek, ket, catatan) {
       hasil.nomor +
       (pdf
         ? '. PDF final sudah dibuat.'
-        : '. PDF belum terbentuk, gunakan tombol "Buat ulang PDF".'),
+        : '. PDF belum terbentuk.' +
+          alasan +
+          ' Gunakan tombol "Buat ulang PDF" setelah diperbaiki.'),
   };
 }
 
@@ -153,15 +159,52 @@ function simpanPdf_(id) {
   return fileId;
 }
 
-function api_buatUlangPdf(token, id) {
+function api_buatUlangPdf(token, id, timpa) {
   const u = butuhSesi_(token);
   if (!['sekretariat', 'admin'].includes(u.role)) throw new Error('DILARANG');
   const r = Db.cari('lhp', 'id', id);
-  if (!r) throw new Error('TIDAK_ADA');
-  if (r.status !== 'terverifikasi' || r.pdf_file_id)
+  if (!r || r.status !== 'terverifikasi') throw new Error('DILARANG');
+  // PDF yang sudah ada hanya boleh diperbarui oleh administrator
+  if (r.pdf_file_id && !(timpa && u.role === 'admin'))
     throw new Error('DILARANG');
-  simpanPdf_(id);
-  return { ok: true };
+
+  const cache = CacheService.getScriptCache();
+  if (cache.get('pdf:' + id)) {
+    return {
+      ok: false,
+      pesan:
+        'PDF sedang dibuat. Tunggu beberapa saat, lalu muat ulang halaman.',
+    };
+  }
+  cache.put('pdf:' + id, '1', 120);
+
+  try {
+    const lama = r.pdf_file_id;
+    const baru = buatPdf_(id);
+    dalamKunci_(() => {
+      Db.ubah('lhp', 'id', id, {
+        pdf_file_id: baru,
+        diubah: new Date().toISOString(),
+      });
+      catatStatus_(
+        id,
+        'terverifikasi',
+        'terverifikasi',
+        u.id,
+        lama ? 'PDF final diperbarui' : 'PDF final dibuat ulang',
+      );
+    });
+    if (lama) simpanVersiLama_(lama, r.tahun);
+    return { ok: true };
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    if (m.indexOf('TEMPLATE:') === 0)
+      return { ok: false, pesan: m.slice(9).trim() };
+    console.error(e);
+    throw e;
+  } finally {
+    cache.remove('pdf:' + id);
+  }
 }
 
 function api_unduhPdf(token, id) {

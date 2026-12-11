@@ -187,6 +187,8 @@ function api_ambilLhp(token, id) {
       pdf: r.status === 'terverifikasi' && !!r.pdf_file_id,
       buatUlangPdf: sekre && r.status === 'terverifikasi' && !r.pdf_file_id,
       lampiran: bisaUbah,
+      perbaruiPdf:
+        u.role === 'admin' && r.status === 'terverifikasi' && !!r.pdf_file_id,
     },
   };
 }

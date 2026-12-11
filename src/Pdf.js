@@ -24,8 +24,35 @@ const JABATAN_TTD_ = {
   pemilihan: 'Pengawas Pemilihan',
   pdpb: 'Pengawas',
 };
-const FONT_ = 'Times New Roman';
 
+// Huruf isi blok mengikuti huruf pada penanda di template
+let GAYA_ = { font: 'Times New Roman', ukuran: 11 };
+
+// Susunan template tiap jenis: [judul bagian, nama penanda]
+const BAGIAN_TEMPLATE_ = {
+  pemilu: [
+    ['DATA PENGAWAS PEMILIHAN', 'DATA_PENGAWAS'],
+    ['KEGIATAN PENGAWASAN', 'KEGIATAN'],
+    ['URAIAN SINGKAT HASIL PENGAWASAN', 'URAIAN'],
+    ['INFORMASI DUGAAN PELANGGARAN', 'DUGAAN'],
+    ['INFORMASI POTENSI SENGKETA', 'SENGKETA'],
+  ],
+  pemilihan: [
+    ['DATA PENGAWAS PEMILIHAN', 'DATA_PENGAWAS'],
+    ['JENIS DAN TAHAPAN PEMILIHAN YANG DIAWASI', 'JENIS_TAHAPAN'],
+    ['KEGIATAN PENGAWASAN', 'KEGIATAN'],
+    ['URAIAN SINGKAT HASIL PENGAWASAN', 'URAIAN'],
+    ['INFORMASI DUGAAN PELANGGARAN', 'DUGAAN'],
+    ['INFORMASI POTENSI SENGKETA PEMILIHAN', 'SENGKETA'],
+  ],
+  pdpb: [
+    ['DATA PENGAWAS PEMILIHAN', 'DATA_PENGAWAS'],
+    ['KEGIATAN PENGAWASAN', 'KEGIATAN'],
+    ['URAIAN SINGKAT HASIL PENGAWASAN', 'URAIAN'],
+  ],
+};
+
+/* ---------- Bantu ---------- */
 function tglId_(iso) {
   if (!iso) return '-';
   const p = iso.split('-').map(Number);
@@ -45,12 +72,10 @@ function abjad_(i) {
 function namaBerkas_(r) {
   return (r.nomor_lhp || 'LHP-' + r.id).replace(/[\/\\:*?"<>|]/g, '-');
 }
-
 function subfolder_(induk, nama) {
   const it = induk.getFoldersByName(nama);
   return it.hasNext() ? it.next() : induk.createFolder(nama);
 }
-
 function logoBlob_() {
   const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(logoDataUri_());
   return m
@@ -58,39 +83,127 @@ function logoBlob_() {
     : null;
 }
 
-/** Membuat PDF final dan mengembalikan ID filenya di Drive. */
-function buatPdf_(id) {
-  const r = Db.cari('lhp', 'id', id);
-  if (!r) throw new Error('TIDAK_ADA');
-
-  const doc = DocumentApp.create('LHP ' + id + ' (sementara)');
-  const docId = doc.getId();
-  try {
-    isiDokumen_(doc, r);
-    doc.saveAndClose();
-
-    const blob = DriveApp.getFileById(docId).getAs('application/pdf');
-    blob.setName(namaBerkas_(r) + '.pdf');
-
-    const induk = DriveApp.getFolderById(
-      PropertiesService.getScriptProperties().getProperty('FOLDER_ID'),
-    );
-    const folder = subfolder_(subfolder_(induk, 'arsip'), String(r.tahun));
-    return folder.createFile(blob).getId();
-  } finally {
+/* ---------- Template ---------- */
+function folderTemplate_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('FOLDER_TEMPLATE_ID');
+  if (id) {
     try {
-      DriveApp.getFileById(docId).setTrashed(true);
+      return DriveApp.getFolderById(id);
     } catch (e) {
-      /* diabaikan */
+      /* dibuat ulang di bawah */
     }
   }
+  const f = DriveApp.createFolder('LHP Bawaslu Minahasa - Template');
+  p.setProperty('FOLDER_TEMPLATE_ID', f.getId());
+  return f;
 }
 
-/* ---------- Gaya dasar ---------- */
+// Membuat template bawaan: bagian tetap + penanda
+function bangunTemplate_(jenis) {
+  const doc = DocumentApp.create('Template LHP ' + JENIS[jenis]);
+  const body = doc.getBody();
+  const CENTER = DocumentApp.HorizontalAlignment.CENTER;
+  body
+    .setPageWidth(595.28)
+    .setPageHeight(841.89)
+    .setMarginTop(56.7)
+    .setMarginBottom(56.7)
+    .setMarginLeft(62.4)
+    .setMarginRight(56.7);
+  GAYA_ = { font: 'Times New Roman', ukuran: 11 };
+
+  const p0 = body.getParagraphs()[0];
+  gaya_(p0, { sesudah: 2 });
+  const logo = logoBlob_();
+  if (logo) {
+    p0.appendInlineImage(logo).setWidth(210).setHeight(64);
+  } else {
+    p0.setText('BADAN PENGAWAS PEMILIHAN UMUM');
+    gaya_(p0, { tebal: true, ukuran: 14, rata: CENTER });
+    gaya_(body.appendParagraph('KABUPATEN MINAHASA'), {
+      tebal: true,
+      ukuran: 13,
+      rata: CENTER,
+    });
+  }
+  gaya_(body.appendParagraph('{{ALAMAT_KANTOR}}'), {
+    tebal: true,
+    ukuran: 10,
+    sesudah: 2,
+  });
+  body.appendHorizontalRule();
+
+  [
+    'FORMULIR MODEL A',
+    'LAPORAN HASIL PENGAWASAN',
+    JUDUL_JENIS_[jenis],
+    'NOMOR : {{NOMOR}}',
+  ].forEach((t, i, a) =>
+    gaya_(body.appendParagraph(t), {
+      rata: CENTER,
+      sebelum: i === 0 ? 10 : 0,
+      sesudah: i === a.length - 1 ? 10 : 0,
+    }),
+  );
+
+  BAGIAN_TEMPLATE_[jenis].forEach((b, i) => {
+    gaya_(body.appendParagraph(ROMAWI_[i] + '.   ' + b[0]), {
+      tebal: true,
+      sebelum: 10,
+      sesudah: 3,
+    });
+    gaya_(body.appendParagraph('{{BLOK:' + b[1] + '}}'));
+  });
+
+  [
+    '{{KOTA}}, {{TANGGAL_LAPORAN}}',
+    '{{JABATAN_TTD}}',
+    '{{BLOK:NAMA_PENGAWAS}}',
+  ].forEach((t, i) => {
+    const p = body.appendParagraph(t);
+    gaya_(p, { sebelum: i === 0 ? 24 : 0 });
+    p.setIndentStart(276).setIndentFirstLine(276);
+  });
+  gaya_(body.appendParagraph('{{BLOK:DOKUMENTASI}}'));
+
+  doc.saveAndClose();
+  return doc.getId();
+}
+
+// ID template tiap jenis; dibuat otomatis kalau belum ada atau terhapus
+function idTemplate_(jenis) {
+  const p = PropertiesService.getScriptProperties();
+  const kunci = 'TPL_' + jenis.toUpperCase();
+
+  const ada = () => {
+    const id = p.getProperty(kunci);
+    if (!id) return null;
+    try {
+      return DriveApp.getFileById(id).isTrashed() ? null : id;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  return (
+    ada() ||
+    dalamKunci_(() => {
+      const lagi = ada();
+      if (lagi) return lagi;
+      const id = bangunTemplate_(jenis);
+      DriveApp.getFileById(id).moveTo(folderTemplate_());
+      p.setProperty(kunci, id);
+      return id;
+    })
+  );
+}
+
+/* ---------- Gaya dan penulisan ---------- */
 function gaya_(p, o) {
   o = o || {};
-  p.setFontFamily(FONT_);
-  p.setFontSize(o.ukuran || 11);
+  p.setFontFamily(GAYA_.font);
+  p.setFontSize(o.ukuran || GAYA_.ukuran);
   p.setBold(!!o.tebal);
   p.setSpacingBefore(o.sebelum || 0);
   p.setSpacingAfter(o.sesudah || 0);
@@ -114,7 +227,7 @@ function tulisDaftar_(wadah, items, glyph, indent, rata) {
   });
 }
 
-/** HTML hasil dariTeks_() -> paragraf dan daftar di body atau sel tabel. */
+// HTML hasil dariTeks_() -> paragraf dan daftar
 function tulisHtml_(wadah, html, indent, rata) {
   let ada = false;
   const re = /<(p|ul|ol)>([\s\S]*?)<\/\1>/g;
@@ -154,7 +267,6 @@ function tulisHtml_(wadah, html, indent, rata) {
   }
 }
 
-/* ---------- Tabel label : isi ---------- */
 function isiSel_(sel, spec) {
   sel.setPaddingTop(1).setPaddingBottom(1).setPaddingLeft(2).setPaddingRight(2);
   const awal = sel.getChild(0).asParagraph();
@@ -170,13 +282,15 @@ function isiSel_(sel, spec) {
   gaya_(awal);
   if (spec.daftar) tulisDaftar_(sel, spec.daftar, spec.glyph, 0, false);
   else tulisHtml_(sel, spec.html, 0, false);
-  if (sel.getNumChildren() > 1) awal.removeFromParent(); // paragraf kosong bawaan sel
+  if (sel.getNumChildren() > 1) awal.removeFromParent();
 }
 
-// level 1: [huruf, label, :, isi]; level 2 (menjorok): [kosong, huruf, label, :, isi]. Total lebar 476 pt.
-function tabelKv_(body, rows, level) {
-  const lebar = level === 1 ? [24, 150, 12, 290] : [22, 22, 130, 12, 290];
-  const t = body.appendTable(rows.map(() => lebar.map(() => '')));
+// Lebar kolom diskalakan mengikuti lebar halaman template ('total', dalam pt)
+function tabelKv_(wadah, rows, level, total) {
+  const dasar = level === 1 ? [24, 150, 12, 290] : [22, 22, 130, 12, 290];
+  const jumlah = dasar.reduce((a, b) => a + b, 0);
+  const lebar = dasar.map((w) => (w * total) / jumlah);
+  const t = wadah.appendTable(rows.map(() => lebar.map(() => '')));
   t.setBorderWidth(0);
   lebar.forEach((w, i) => t.setColumnWidth(i, w));
 
@@ -189,57 +303,125 @@ function tabelKv_(body, rows, level) {
   });
 }
 
-function bagianBertingkat_(body, ops) {
+function bagianBertingkat_(wadah, ops, total) {
   let k = 0;
   ops.forEach((op) => {
     if (op.g) {
-      gaya_(body.appendParagraph(++k + '.   ' + op.g), {
+      gaya_(wadah.appendParagraph(++k + '.   ' + op.g), {
         sebelum: 3,
         sesudah: 1,
       });
     } else if (op.sub) {
       tabelKv_(
-        body,
+        wadah,
         op.sub.map((s, i) => ({
           huruf: s.huruf !== undefined ? s.huruf : abjad_(i),
           l: s.l,
           isi: s.isi,
         })),
         2,
+        total,
       );
     } else if (op.blok) {
-      gaya_(body.appendParagraph(++k + '.   ' + op.blok), {
+      gaya_(wadah.appendParagraph(++k + '.   ' + op.blok), {
         sebelum: 3,
         sesudah: 1,
       });
-      tulisHtml_(body, op.html, 22, true);
+      tulisHtml_(wadah, op.html, 22, true);
     }
   });
 }
 
-function judulBagian_(body, no, teks) {
-  gaya_(body.appendParagraph(ROMAWI_[no] + '.   ' + teks), {
-    tebal: true,
-    sebelum: 10,
-    sesudah: 3,
-  });
+function nihil_(wadah) {
+  gaya_(wadah.appendParagraph('Nihil.'), { sesudah: 3 });
 }
 
-function nihil_(body) {
-  gaya_(body.appendParagraph('Nihil.'), { sesudah: 3 });
+/* ---------- Mengisi template ---------- */
+// Mengganti {{KUNCI}} sambil mempertahankan format teks sekitarnya
+function ganti_(wadah, kunci, nilai) {
+  const pola = '\\{\\{' + kunci + '\\}\\}';
+  let r;
+  while ((r = wadah.findText(pola))) {
+    const t = r.getElement().asText();
+    const a = r.getStartOffset();
+    const b = r.getEndOffsetInclusive();
+    const attr = t.getAttributes(a);
+    t.deleteText(a, b);
+    const v = String(nilai == null ? '' : nilai);
+    if (v) {
+      t.insertText(a, v);
+      t.setAttributes(a, a + v.length - 1, attr);
+    }
+  }
 }
 
-/* ---------- Isi dokumen ---------- */
-function isiDokumen_(doc, r) {
+// Pembungkus agar fungsi penulis (appendXxx) menyisipkan di posisi tertentu
+function sisipDi_(body, index) {
+  let i = index;
+  return {
+    appendParagraph: (t) => body.insertParagraph(i++, t),
+    appendListItem: (t) => body.insertListItem(i++, t),
+    appendTable: (c) => body.insertTable(i++, c),
+    appendPageBreak: () => body.insertPageBreak(i++),
+  };
+}
+
+function periksaPenanda_(body, dikenal) {
+  const pola = '\\{\\{[A-Z_:]+\\}\\}';
+  let r = body.findText(pola);
+  while (r) {
+    const t = r
+      .getElement()
+      .asText()
+      .getText()
+      .substring(r.getStartOffset(), r.getEndOffsetInclusive() + 1);
+    if (!dikenal.includes(t)) {
+      throw new Error(
+        'TEMPLATE: penanda ' +
+          t +
+          ' tidak dikenali. Periksa ejaannya di template.',
+      );
+    }
+    r = body.findText(pola, r);
+  }
+}
+
+function sisipkanBlok_(body, nama, isi) {
+  const cari = body.findText('\\{\\{BLOK:' + nama + '\\}\\}');
+  if (!cari) return; // penanda tidak ada di template: bagian dilewati
+
+  const teks = cari.getElement().asText();
+  const par = teks.getParent();
+  if (
+    par.getType() !== DocumentApp.ElementType.PARAGRAPH ||
+    par.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION
+  ) {
+    throw new Error(
+      'TEMPLATE: penanda {{BLOK:' +
+        nama +
+        '}} harus berada di paragraf biasa di badan dokumen (bukan di tabel atau daftar).',
+    );
+  }
+
+  GAYA_ = {
+    font: teks.getFontFamily(cari.getStartOffset()) || GAYA_.font,
+    ukuran: teks.getFontSize(cari.getStartOffset()) || GAYA_.ukuran,
+  };
+  const indent = par.asParagraph().getIndentStart() || 0;
+
+  isi(sisipDi_(body, body.getChildIndex(par)), indent);
+
+  try {
+    par.removeFromParent();
+  } catch (e) {
+    par.asParagraph().clear(); // paragraf terakhir dokumen tidak bisa dihapus
+  }
+}
+
+function isiDariTemplate_(doc, r) {
   const body = doc.getBody();
-  body
-    .setPageWidth(595.28)
-    .setPageHeight(841.89)
-    .setMarginTop(56.7)
-    .setMarginBottom(56.7)
-    .setMarginLeft(62.4)
-    .setMarginRight(56.7);
-
+  const lebar =
+    body.getPageWidth() - body.getMarginLeft() - body.getMarginRight();
   const CENTER = DocumentApp.HorizontalAlignment.CENTER;
   const A = DocumentApp.GlyphType.LATIN_LOWER;
   const N = DocumentApp.GlyphType.NUMBER;
@@ -247,7 +429,21 @@ function isiDokumen_(doc, r) {
   const pengawas = urai_(r.pengawas);
   const surat = urai_(r.surat_tugas);
   const saksi = urai_(r.dugaan_saksi);
+  const tglLap = r.tanggal_laporan || r.tanggal_mulai;
 
+  // 1. Nilai tunggal
+  const skalar = {
+    NOMOR: r.nomor_lhp || '(belum diterbitkan)',
+    KOTA: r.kota_laporan || APP.KOTA,
+    TANGGAL_LAPORAN: tglId_(tglLap),
+    JABATAN_TTD: JABATAN_TTD_[jenis],
+    ALAMAT_KANTOR: APP.ALAMAT,
+  };
+  [body, doc.getHeader(), doc.getFooter()].filter(Boolean).forEach((w) => {
+    Object.keys(skalar).forEach((k) => ganti_(w, k, skalar[k]));
+  });
+
+  // 2. Blok dinamis
   const T = (v) => ({ teks: v ? String(v) : '-' });
   const H = (v) => ({ html: v || '' });
   const D = (items, glyph) => ({
@@ -256,133 +452,97 @@ function isiDokumen_(doc, r) {
   });
   const beri = (rows) =>
     rows.map((x, i) => Object.assign({ huruf: abjad_(i) }, x));
-  let no = 0;
 
-  // Kop dan judul
-  const p0 = body.getParagraphs()[0];
-  gaya_(p0, { sesudah: 2 });
-  const logo = logoBlob_();
-  if (logo) {
-    p0.appendInlineImage(logo).setWidth(210).setHeight(64);
-  } else {
-    p0.setText('BADAN PENGAWAS PEMILIHAN UMUM');
-    gaya_(p0, { tebal: true, ukuran: 14, rata: CENTER });
-    gaya_(body.appendParagraph('KABUPATEN MINAHASA'), {
-      tebal: true,
-      ukuran: 13,
-      rata: CENTER,
-    });
-  }
-  gaya_(body.appendParagraph(APP.ALAMAT), {
-    tebal: true,
-    ukuran: 10,
-    sesudah: 2,
-  });
-  body.appendHorizontalRule();
+  const B = {};
 
-  [
-    'FORMULIR MODEL A',
-    'LAPORAN HASIL PENGAWASAN',
-    JUDUL_JENIS_[jenis],
-    'NOMOR : ' + (r.nomor_lhp || '(belum diterbitkan)'),
-  ].forEach((t, i, a) =>
-    gaya_(body.appendParagraph(t), {
-      rata: CENTER,
-      sebelum: i === 0 ? 10 : 0,
-      sesudah: i === a.length - 1 ? 10 : 0,
-    }),
-  );
-
-  // Data pengawas
-  judulBagian_(body, no++, 'DATA PENGAWAS PEMILIHAN');
-  const dp = [];
-  if (jenis === 'pemilu')
-    dp.push({ l: 'Tahapan yang diawasi', isi: T(r.tahapan_diawasi) });
-  dp.push({
-    l: 'Nama Pelaksana Tugas Pengawasan',
-    isi: D(
-      pengawas.map((p) => p.nama),
-      A,
-    ),
-  });
-  dp.push({
-    l: 'Jabatan',
-    isi: D(
-      pengawas.map((p) => p.jabatan || '-'),
-      A,
-    ),
-  });
-  if (jenis === 'pdpb') {
+  B.DATA_PENGAWAS = (w) => {
+    const dp = [];
+    if (jenis === 'pemilu')
+      dp.push({ l: 'Tahapan yang diawasi', isi: T(r.tahapan_diawasi) });
     dp.push({
-      l: 'Nomor Surat Perintah Tugas',
+      l: 'Nama Pelaksana Tugas Pengawasan',
       isi: D(
-        surat.map((s) => s.nomor || '-'),
-        N,
+        pengawas.map((p) => p.nama),
+        A,
       ),
     });
     dp.push({
-      l: 'Tanggal Surat',
+      l: 'Jabatan',
       isi: D(
-        surat.map((s) => (s.tanggal ? tglId_(s.tanggal) : '-')),
-        N,
+        pengawas.map((p) => p.jabatan || '-'),
+        A,
       ),
     });
-  } else {
-    dp.push({
-      l: 'Nomor Surat Perintah Tugas',
-      isi: D(
-        surat.map(
-          (s) =>
-            (s.nomor || '-') +
-            (s.tanggal ? ', tanggal ' + tglId_(s.tanggal) : ''),
+    if (jenis === 'pdpb') {
+      dp.push({
+        l: 'Nomor Surat Perintah Tugas',
+        isi: D(
+          surat.map((s) => s.nomor || '-'),
+          N,
         ),
-        N,
-      ),
-    });
-  }
-  dp.push({ l: 'Alamat', isi: T(r.alamat_pengawas) });
-  tabelKv_(body, beri(dp), 1);
+      });
+      dp.push({
+        l: 'Tanggal Surat',
+        isi: D(
+          surat.map((s) => (s.tanggal ? tglId_(s.tanggal) : '-')),
+          N,
+        ),
+      });
+    } else {
+      dp.push({
+        l: 'Nomor Surat Perintah Tugas',
+        isi: D(
+          surat.map(
+            (s) =>
+              (s.nomor || '-') +
+              (s.tanggal ? ', tanggal ' + tglId_(s.tanggal) : ''),
+          ),
+          N,
+        ),
+      });
+    }
+    dp.push({ l: 'Alamat', isi: T(r.alamat_pengawas) });
+    tabelKv_(w, beri(dp), 1, lebar);
+  };
 
-  if (jenis === 'pemilihan') {
-    judulBagian_(body, no++, 'JENIS DAN TAHAPAN PEMILIHAN YANG DIAWASI');
+  B.JENIS_TAHAPAN = (w) => {
     tabelKv_(
-      body,
+      w,
       beri([
         { l: 'Jenis Pemilihan', isi: T(r.jenis_pemilihan) },
         { l: 'Tahapan Pemilihan', isi: T(r.tahapan_diawasi) },
       ]),
       1,
+      lebar,
     );
-  }
+  };
 
-  // Kegiatan
-  judulBagian_(body, no++, 'KEGIATAN PENGAWASAN');
-  tabelKv_(
-    body,
-    beri([
-      { l: 'Bentuk', isi: T(r.bentuk) },
-      { l: 'Tujuan', isi: H(r.tujuan) },
-      { l: 'Sasaran', isi: H(r.sasaran) },
-      {
-        l: 'Waktu dan Tempat',
-        isi: T(
-          'Hari / Tanggal : ' +
-            rentangId_(r.tanggal_mulai, r.tanggal_selesai) +
-            '\nTempat : ' +
-            (r.tempat || '-'),
-        ),
-      },
-    ]),
-    1,
-  );
+  B.KEGIATAN = (w) => {
+    tabelKv_(
+      w,
+      beri([
+        { l: 'Bentuk', isi: T(r.bentuk) },
+        { l: 'Tujuan', isi: H(r.tujuan) },
+        { l: 'Sasaran', isi: H(r.sasaran) },
+        {
+          l: 'Waktu dan Tempat',
+          isi: T(
+            'Hari / Tanggal : ' +
+              rentangId_(r.tanggal_mulai, r.tanggal_selesai) +
+              '\nTempat : ' +
+              (r.tempat || '-'),
+          ),
+        },
+      ]),
+      1,
+      lebar,
+    );
+  };
 
-  // Uraian
-  judulBagian_(body, no++, 'URAIAN SINGKAT HASIL PENGAWASAN');
-  tulisHtml_(body, r.uraian_hasil, 0, true);
+  B.URAIAN = (w) => tulisHtml_(w, r.uraian_hasil, 0, true);
 
-  if (jenis !== 'pdpb') {
-    // Dugaan pelanggaran
-    const kolD = [
+  B.DUGAAN = (w) => {
+    const kol = [
       'dugaan_peristiwa',
       'dugaan_tempat',
       'dugaan_waktu',
@@ -397,60 +557,61 @@ function isiDokumen_(doc, r) {
       'dugaan_analisa',
       'dugaan_tindak_lanjut',
     ];
-    judulBagian_(body, no++, 'INFORMASI DUGAAN PELANGGARAN');
-    if (!(saksi.length > 0 || kolD.some((c) => r[c]))) {
-      nihil_(body);
-    } else {
-      const ops = [
-        { g: 'Peristiwa' },
-        {
-          sub: [
-            { l: 'Peristiwa', isi: T(r.dugaan_peristiwa) },
-            { l: 'Tempat Kejadian', isi: T(r.dugaan_tempat) },
-            { l: 'Waktu Kejadian', isi: T(r.dugaan_waktu) },
-            { l: 'Pelaku', isi: T(r.dugaan_pelaku) },
-            { l: 'Alamat', isi: T(r.dugaan_alamat) },
-          ],
-        },
-      ];
-      if (jenis === 'pemilihan')
-        ops.push({ blok: 'Pasal yang diduga dilanggar', html: r.dugaan_pasal });
-      if (saksi.length) {
-        const s = [];
-        saksi.forEach((x, i) => {
-          s.push({ huruf: abjad_(i), l: 'Nama', isi: T(x.nama) });
-          s.push({ huruf: '', l: 'Alamat', isi: T(x.alamat) });
-        });
-        ops.push({ g: 'Saksi-saksi' }, { sub: s });
-      } else {
-        ops.push({ blok: 'Saksi-saksi', html: '' });
-      }
-      ops.push({
-        blok: jenis === 'pemilihan' ? 'Bukti' : 'Alat Bukti',
-        html: r.dugaan_alat_bukti,
-      });
-      if (jenis === 'pemilu')
-        ops.push({ blok: 'Barang Bukti', html: r.dugaan_barang_bukti });
-      ops.push({
-        blok:
-          jenis === 'pemilihan'
-            ? 'Uraian singkat dugaan pelanggaran Pemilihan'
-            : 'Uraian singkat dugaan pelanggaran',
-        html: r.dugaan_uraian,
-      });
-      if (jenis === 'pemilihan')
-        ops.push({ blok: 'Jenis dugaan Pelanggaran', html: r.dugaan_jenis });
-      ops.push(
-        { blok: 'Fakta dan Keterangan', html: r.dugaan_fakta },
-        { blok: 'Analisa', html: r.dugaan_analisa },
-      );
-      if (jenis === 'pemilihan')
-        ops.push({ blok: 'Tindak Lanjut', html: r.dugaan_tindak_lanjut });
-      bagianBertingkat_(body, ops);
+    if (!(saksi.length > 0 || kol.some((c) => r[c]))) {
+      nihil_(w);
+      return;
     }
 
-    // Potensi sengketa
-    const kolS = [
+    const ops = [
+      { g: 'Peristiwa' },
+      {
+        sub: [
+          { l: 'Peristiwa', isi: T(r.dugaan_peristiwa) },
+          { l: 'Tempat Kejadian', isi: T(r.dugaan_tempat) },
+          { l: 'Waktu Kejadian', isi: T(r.dugaan_waktu) },
+          { l: 'Pelaku', isi: T(r.dugaan_pelaku) },
+          { l: 'Alamat', isi: T(r.dugaan_alamat) },
+        ],
+      },
+    ];
+    if (jenis === 'pemilihan')
+      ops.push({ blok: 'Pasal yang diduga dilanggar', html: r.dugaan_pasal });
+    if (saksi.length) {
+      const s = [];
+      saksi.forEach((x, i) => {
+        s.push({ huruf: abjad_(i), l: 'Nama', isi: T(x.nama) });
+        s.push({ huruf: '', l: 'Alamat', isi: T(x.alamat) });
+      });
+      ops.push({ g: 'Saksi-saksi' }, { sub: s });
+    } else {
+      ops.push({ blok: 'Saksi-saksi', html: '' });
+    }
+    ops.push({
+      blok: jenis === 'pemilihan' ? 'Bukti' : 'Alat Bukti',
+      html: r.dugaan_alat_bukti,
+    });
+    if (jenis === 'pemilu')
+      ops.push({ blok: 'Barang Bukti', html: r.dugaan_barang_bukti });
+    ops.push({
+      blok:
+        jenis === 'pemilihan'
+          ? 'Uraian singkat dugaan pelanggaran Pemilihan'
+          : 'Uraian singkat dugaan pelanggaran',
+      html: r.dugaan_uraian,
+    });
+    if (jenis === 'pemilihan')
+      ops.push({ blok: 'Jenis dugaan Pelanggaran', html: r.dugaan_jenis });
+    ops.push(
+      { blok: 'Fakta dan Keterangan', html: r.dugaan_fakta },
+      { blok: 'Analisa', html: r.dugaan_analisa },
+    );
+    if (jenis === 'pemilihan')
+      ops.push({ blok: 'Tindak Lanjut', html: r.dugaan_tindak_lanjut });
+    bagianBertingkat_(w, ops, lebar);
+  };
+
+  B.SENGKETA = (w) => {
+    const kol = [
       'sengketa_peserta',
       'sengketa_tempat',
       'sengketa_waktu',
@@ -459,17 +620,14 @@ function isiDokumen_(doc, r) {
       'sengketa_kerugian',
       'sengketa_uraian',
     ];
-    judulBagian_(
-      body,
-      no++,
-      jenis === 'pemilihan'
-        ? 'INFORMASI POTENSI SENGKETA PEMILIHAN'
-        : 'INFORMASI POTENSI SENGKETA',
-    );
-    if (!(r.sengketa_tanggal_dikeluarkan || kolS.some((c) => r[c]))) {
-      nihil_(body);
-    } else {
-      bagianBertingkat_(body, [
+    if (!(r.sengketa_tanggal_dikeluarkan || kol.some((c) => r[c]))) {
+      nihil_(w);
+      return;
+    }
+
+    bagianBertingkat_(
+      w,
+      [
         { g: 'Peristiwa' },
         {
           sub: [
@@ -507,35 +665,28 @@ function isiDokumen_(doc, r) {
               : 'Uraian singkat potensi sengketa',
           html: r.sengketa_uraian,
         },
-      ]);
-    }
-  }
-
-  // Tanda tangan
-  const tglLap = r.tanggal_laporan || r.tanggal_mulai;
-  [
-    (r.kota_laporan || APP.KOTA) + ', ' + tglId_(tglLap),
-    JABATAN_TTD_[jenis],
-  ].forEach((t, i) => {
-    const p = body.appendParagraph(t);
-    gaya_(p, { sebelum: i === 0 ? 24 : 0 });
-    p.setIndentStart(276).setIndentFirstLine(276);
-  });
-  pengawas.forEach((x, i) => {
-    const p = body.appendParagraph(
-      (pengawas.length > 1 ? i + 1 + '. ' : '') + x.nama,
+      ],
+      lebar,
     );
-    gaya_(p, { sebelum: 34 });
-    p.setIndentStart(276).setIndentFirstLine(276);
-  });
+  };
 
-  // Dokumentasi (foto dari lampiran; diisi pada Tahap 5)
-  const foto = Db.semua('lampiran').filter(
-    (x) => x.lhp_id === r.id && /^image\/(jpeg|png|gif)$/.test(x.mime),
-  );
-  if (foto.length) {
-    body.appendPageBreak();
-    gaya_(body.appendParagraph('DOKUMENTASI PENGAWASAN'), {
+  B.NAMA_PENGAWAS = (w, indent) => {
+    pengawas.forEach((x, i) => {
+      const p = w.appendParagraph(
+        (pengawas.length > 1 ? i + 1 + '. ' : '') + x.nama,
+      );
+      gaya_(p, { sebelum: 34 });
+      p.setIndentStart(indent).setIndentFirstLine(indent);
+    });
+  };
+
+  B.DOKUMENTASI = (w) => {
+    const foto = Db.semua('lampiran').filter(
+      (x) => x.lhp_id === r.id && /^image\/(jpeg|png|gif)$/.test(x.mime),
+    );
+    if (!foto.length) return;
+    w.appendPageBreak();
+    gaya_(w.appendParagraph('DOKUMENTASI PENGAWASAN'), {
       tebal: true,
       rata: CENTER,
       sesudah: 8,
@@ -543,16 +694,74 @@ function isiDokumen_(doc, r) {
     foto.forEach((x) => {
       try {
         const blob = DriveApp.getFileById(x.file_id).getBlob();
-        const p = body.appendParagraph('');
+        const p = w.appendParagraph('');
         gaya_(p, { rata: CENTER, sesudah: 8 });
         const im = p.appendInlineImage(blob);
-        const w = im.getWidth();
-        const h = im.getHeight();
-        const skala = Math.min(400 / w, 280 / h, 1);
-        im.setWidth(Math.round(w * skala)).setHeight(Math.round(h * skala));
+        const skala = Math.min(400 / im.getWidth(), 280 / im.getHeight(), 1);
+        im.setWidth(Math.round(im.getWidth() * skala)).setHeight(
+          Math.round(im.getHeight() * skala),
+        );
       } catch (err) {
         console.error('Foto dilewati: ' + x.id, err);
       }
     });
+  };
+
+  // 3. Periksa penanda, lalu sisipkan semua blok
+  periksaPenanda_(
+    body,
+    Object.keys(B).map((k) => '{{BLOK:' + k + '}}'),
+  );
+  Object.keys(B).forEach((k) => sisipkanBlok_(body, k, B[k]));
+}
+
+/* ---------- Membuat PDF ---------- */
+// Mengembalikan ID file PDF di Drive
+function buatPdf_(id) {
+  const r = Db.cari('lhp', 'id', id);
+  if (!r) throw new Error('TIDAK_ADA');
+
+  const induk = DriveApp.getFolderById(
+    PropertiesService.getScriptProperties().getProperty('FOLDER_ID'),
+  );
+  const salinan = DriveApp.getFileById(idTemplate_(r.jenis)).makeCopy(
+    'LHP ' + id + ' (sementara)',
+    subfolder_(induk, 'sementara'),
+  );
+  const docId = salinan.getId();
+
+  try {
+    const doc = DocumentApp.openById(docId);
+    isiDariTemplate_(doc, r);
+    doc.saveAndClose();
+
+    const blob = DriveApp.getFileById(docId).getAs('application/pdf');
+    blob.setName(namaBerkas_(r) + '.pdf');
+    return subfolder_(subfolder_(induk, 'arsip'), String(r.tahun))
+      .createFile(blob)
+      .getId();
+  } finally {
+    try {
+      DriveApp.getFileById(docId).setTrashed(true);
+    } catch (e) {
+      /* diabaikan */
+    }
+  }
+}
+
+// PDF lama dipindah ke folder versi-lama, bukan dihapus
+function simpanVersiLama_(fileId, tahun) {
+  try {
+    const induk = DriveApp.getFolderById(
+      PropertiesService.getScriptProperties().getProperty('FOLDER_ID'),
+    );
+    DriveApp.getFileById(fileId).moveTo(
+      subfolder_(
+        subfolder_(subfolder_(induk, 'arsip'), String(tahun)),
+        'versi-lama',
+      ),
+    );
+  } catch (e) {
+    console.error(e);
   }
 }

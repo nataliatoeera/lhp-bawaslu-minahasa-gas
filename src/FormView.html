@@ -149,8 +149,9 @@ async function halamanDetail(id) {
         <div id="galat-verif"></div>
       </form>` : '';
 
-    const pdf = d.izin.pdf ? `<button type="button" class="tombol" data-aksi="unduh-pdf" data-id="${esc(d.id)}">Unduh PDF Final</button>`
-      : d.izin.buatUlangPdf ? `<button type="button" class="tombol" data-aksi="buat-ulang-pdf" data-id="${esc(d.id)}">Buat ulang PDF</button>` : '';
+    const pdf = (d.izin.pdf ? `<button type="button" class="tombol" data-aksi="unduh-pdf" data-id="${esc(d.id)}">Unduh PDF Final</button>`
+      : d.izin.buatUlangPdf ? `<button type="button" class="tombol" data-aksi="buat-ulang-pdf" data-id="${esc(d.id)}">Buat ulang PDF</button>` : '')
+      + (d.izin.perbaruiPdf ? `<button type="button" class="tombol sekunder" data-aksi="perbarui-pdf" data-id="${esc(d.id)}">Perbarui PDF</button>` : '');
 
     kerangka('LHP ' + (KONFIG.jenis[d.jenis] || ''), `
       <div class="detail-kepala">${badge(d.status)}
@@ -237,15 +238,25 @@ document.addEventListener('click', async (e) => {
     }
   }
 
-  if (aksi === 'unduh-pdf' || aksi === 'buat-ulang-pdf') {
-    const awal = a.textContent;
+  if (aksi === 'unduh-pdf' || aksi === 'buat-ulang-pdf' || aksi === 'perbarui-pdf') {
+    // Memperbarui PDF yang sudah ada butuh klik kedua sebagai konfirmasi
+    if (aksi === 'perbarui-pdf' && a.dataset.yakin !== '1') {
+      a.dataset.yakin = '1';
+      a.dataset.label = a.textContent;
+      a.textContent = 'Klik lagi untuk memperbarui PDF';
+      setTimeout(() => { if (a.isConnected) { a.dataset.yakin = ''; a.textContent = a.dataset.label; } }, 4000);
+      return;
+    }
+
+    const awal = a.dataset.label || a.textContent;
     a.disabled = true;
     a.textContent = aksi === 'unduh-pdf' ? 'Menyiapkan...' : 'Membuat PDF...';
     try {
-      if (aksi === 'buat-ulang-pdf') {
-        await api('api_buatUlangPdf', S.token, a.dataset.id);
+      if (aksi !== 'unduh-pdf') {
+        const h = await api('api_buatUlangPdf', S.token, a.dataset.id, aksi === 'perbarui-pdf');
         await halamanDetail(a.dataset.id);
-        info('PDF berhasil dibuat.');
+        if (h.ok) info('PDF berhasil dibuat.');
+        else { const p = $('#pesan'); if (p) p.innerHTML = daftarGalat([h.pesan]); }
         return;
       }
       const h = await api('api_unduhPdf', S.token, a.dataset.id);
@@ -263,7 +274,7 @@ document.addEventListener('click', async (e) => {
     } catch (err) {
       info('Gagal memproses PDF. Coba lagi.');
     } finally {
-      if (a.isConnected) { a.disabled = false; a.textContent = awal; }
+      if (a.isConnected) { a.disabled = false; a.textContent = awal; a.dataset.yakin = ''; }
     }
   }
 });

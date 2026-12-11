@@ -180,3 +180,43 @@ function contohLhp() {
     });
   });
 }
+
+// Membuat ketiga template sekarang (jika belum ada) dan menampilkan tautannya
+function siapkanTemplate() {
+  wajibModeSetup_();
+  Object.keys(JENIS).forEach((j) => {
+    Logger.log(
+      'Template ' +
+        JENIS[j] +
+        ': ' +
+        DriveApp.getFileById(idTemplate_(j)).getUrl(),
+    );
+  });
+}
+
+// Mengembalikan template ke bawaan. Template lama diganti namanya, tidak dihapus.
+function setelUlangTemplate() {
+  wajibModeSetup_();
+  const p = PropertiesService.getScriptProperties();
+  const tgl = Utilities.formatDate(
+    new Date(),
+    'Asia/Makassar',
+    'yyyy-MM-dd HH:mm',
+  );
+  Object.keys(JENIS).forEach((j) => {
+    const kunci = 'TPL_' + j.toUpperCase();
+    const id = p.getProperty(kunci);
+    if (id) {
+      try {
+        const f = DriveApp.getFileById(id);
+        f.setName(f.getName() + ' (lama ' + tgl + ')');
+      } catch (e) {
+        /* diabaikan */
+      }
+      p.deleteProperty(kunci);
+    }
+  });
+  Logger.log(
+    'Template akan dibuat ulang saat dibutuhkan, atau jalankan siapkanTemplate().',
+  );
+}
