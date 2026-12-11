@@ -1,0 +1,179 @@
+<script>
+function tabelArsip(rows) {
+  if (!rows.length) return '<p class="muted">Belum ada LHP yang sudah bernomor.</p>';
+  return `<div class="tabel-bungkus"><table>
+    <thead><tr><th>Nomor</th><th>Tanggal kegiatan</th><th>Jenis</th><th>Ringkasan</th><th>Status</th><th>Berkas bertanda tangan</th><th></th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td>${esc(r.nomor)}</td><td>${esc(rentang(r.mulai, r.selesai))}</td><td>${esc(KONFIG.jenis[r.jenis] || r.jenis)}</td>
+      <td>${esc(r.ringkasan)}</td><td>${badge(r.status)}</td>
+      <td>${r.status === 'final' ? r.halaman + ' berkas' : 'Belum diunggah'}</td>
+      <td><a href="#" data-go="lihat:${esc(r.id)}">Lihat</a></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+async function halamanArsip() {
+  const f = S.filterArsip || {};
+  const opsiJenis = Object.entries(KONFIG.jenis).map(([k, v]) => `<option value="${k}" ${f.jenis === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const opsiStatus = ['terverifikasi', 'final'].map((k) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${esc(KONFIG.status[k])}</option>`).join('');
+
+  kerangka('Arsip', `
+    <div class="alat-dashboard"><a href="#" class="tombol" data-go="arsip-baru">+ Unggah LHP</a></div>
+    <form id="form-arsip" class="cari arsip">
+      <input name="q" placeholder="Nomor, isi uraian, tempat, atau nama pengawas..." value="${esc(f.q)}">
+      <input name="dari" type="date" title="Dari tanggal" value="${esc(f.dari)}">
+      <input name="sampai" type="date" title="Sampai tanggal" value="${esc(f.sampai)}">
+      <select name="jenis"><option value="">Semua jenis</option>${opsiJenis}</select>
+      <select name="status"><option value="">Semua status</option>${opsiStatus}</select>
+      <div class="baris-tombol">
+        <button class="tombol" type="submit">Cari</button>
+        <button class="tombol sekunder" type="button" data-aksi="reset-arsip">Reset</button>
+      </div>
+    </form>
+    <div id="hasil"><p class="muted">Memuat...</p></div>`);
+  try { $('#hasil').innerHTML = tabelArsip(await api('api_daftarArsip', S.token, f)); } catch (e) { galatHalaman(e); }
+}
+
+async function halamanArsipBaru(idAwal) {
+  kerangka('Unggah LHP bertanda tangan', '<p class="muted">Memuat...</p>');
+  try {
+    const opsi = await api('api_opsiArsip', S.token);
+    const A = KONFIG.arsip;
+    const isi = opsi.length ? `
+      <form id="form-unggah-arsip" class="bagian-form">
+        <label>Nomor LHP
+          <select name="lhp" required>
+            <option value="">- pilih nomor LHP -</option>
+            ${opsi.map((o) => `<option value="${esc(o.id)}" ${String(idAwal) === o.id ? 'selected' : ''}>${esc(o.nomor)} · ${esc(KONFIG.jenis[o.jenis] || o.jenis)}</option>`).join('')}
+          </select></label>
+        <label>Foto atau scan LHP yang sudah ditandatangani
+          <input type="file" name="berkas" multiple accept="image/*,application/pdf" required></label>
+        <p class="muted">Foto dikecilkan otomatis. PDF maksimal ${ukuranTeks(A.MAKS_PDF)}, maksimal ${A.MAKS_BERKAS} berkas.
+          Halaman diurutkan menurut nama berkas, jadi beri nama berurutan (misalnya 1, 2, 3).
+          Setelah semua berkas terunggah, status LHP menjadi Final dan tidak dapat diubah.</p>
+        <div id="progres-arsip"></div>
+        <div class="aksi-form">
+          <button class="tombol" type="submit">Unggah</button>
+          <a href="#" class="tombol sekunder" data-go="arsip">Batal</a>
+        </div>
+      </form>`
+      : `<p class="muted">Tidak ada LHP yang menunggu unggahan. LHP muncul di sini setelah diverifikasi dan mendapat nomor.</p>
+         <a href="#" class="tombol sekunder" data-go="arsip">Kembali</a>`;
+    kerangka('Unggah LHP bertanda tangan', isi);
+  } catch (e) { galatHalaman(e); }
+}
+
+function arsipHtml(d) {
+  if (d.status !== 'final') return '';
+  const daftar = d.arsip.length
+    ? `<ul class="lampiran-daftar">${d.arsip.map((l, i) => {
+        const pdf = l.mime === 'application/pdf';
+        return `<li><span class="tipe">${pdf ? 'PDF' : 'Foto'}</span>
+          <span class="lampiran-nama">Halaman ${i + 1} · ${esc(l.nama)}</span>
+          <span class="muted">${ukuranTeks(l.ukuran)}</span>
+          <a href="#" data-aksi="buka-arsip" data-id="${esc(l.id)}">${pdf ? 'Unduh' : 'Lihat'}</a></li>`;
+      }).join('')}</ul>`
+    : '<p class="muted">Tidak ada berkas.</p>';
+  return `<section class="detail-bagian"><h3>LHP bertanda tangan</h3>${daftar}</section>`;
+}
+
+/* ---------- Unggah ---------- */
+const PERCOBAAN_ARSIP = [[2400, 0.8], [2000, 0.7], [1600, 0.7], [1280, 0.65]];
+
+async function jalankanUnggahArsip(form) {
+  const progres = $('#progres-arsip');
+  const id = form.lhp.value;
+  const files = [...form.berkas.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const A = KONFIG.arsip;
+
+  const gagalAwal = (pesan) => { progres.innerHTML = daftarGalat([pesan]); };
+  if (!id) return gagalAwal('Pilih nomor LHP terlebih dahulu.');
+  if (!files.length) return gagalAwal('Pilih foto atau scan terlebih dahulu.');
+  if (files.length > A.MAKS_BERKAS) return gagalAwal('Terlalu banyak berkas (maksimal ' + A.MAKS_BERKAS + ').');
+
+  const tombol = form.querySelector('button[type=submit]');
+  tombol.disabled = true;
+  progres.innerHTML = '<div class="info">Menyiapkan...</div>';
+
+  try {
+    const m = await api('api_mulaiArsip', S.token, id);
+    if (!m.ok) { progres.innerHTML = daftarGalat(m.galat); return; }
+
+    const galat = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      progres.innerHTML = `<div class="info">Mengunggah ${i + 1} dari ${files.length}: ${esc(f.name)} ...</div>`;
+
+      let blob = f;
+      let nama = f.name;
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        if (f.size > A.MAKS_PDF) { galat.push(f.name + ': PDF melebihi ' + ukuranTeks(A.MAKS_PDF) + '.'); continue; }
+      } else if (f.type.startsWith('image/')) {
+        try {
+          blob = await kecilkanFoto(f, PERCOBAAN_ARSIP, 1400 * 1024);
+          nama = f.name.replace(/\.[^.]*$/, '') + '.jpg';
+        } catch (e) {
+          galat.push(f.name + ': foto tidak dapat diproses (gunakan JPG atau PNG).');
+          continue;
+        }
+      } else {
+        galat.push(f.name + ': hanya foto dan PDF yang diperbolehkan.');
+        continue;
+      }
+
+      try {
+        const h = await api('api_unggahArsip', S.token, id, nama, await keBase64(blob));
+        if (!h.ok) galat.push(...h.galat);
+      } catch (e) {
+        galat.push(f.name + ': gagal diunggah.');
+      }
+    }
+
+    if (galat.length) {
+      progres.innerHTML = daftarGalat(galat) +
+        '<div class="info">Status LHP belum berubah. Perbaiki berkas yang bermasalah lalu unggah ulang seluruh halaman; unggahan sebelumnya diganti otomatis.</div>';
+      return;
+    }
+
+    progres.innerHTML = '<div class="info">Menyelesaikan...</div>';
+    const s = await api('api_selesaikanArsip', S.token, id);
+    if (!s.ok) { progres.innerHTML = daftarGalat(s.galat); return; }
+
+    await buka('lihat:' + id);
+    info('LHP ' + s.nomor + ' berstatus Final (' + s.jumlah + ' berkas).');
+  } catch (e) {
+    progres.innerHTML = '<div class="galat">Gagal mengunggah. Coba lagi.</div>';
+  } finally {
+    if (tombol.isConnected) tombol.disabled = false;
+  }
+}
+
+/* ---------- Penanganan ---------- */
+document.addEventListener('submit', (e) => {
+  const f = e.target;
+  if (f.id === 'form-arsip') {
+    S.filterArsip = { q: f.q.value, dari: f.dari.value, sampai: f.sampai.value, jenis: f.jenis.value, status: f.status.value };
+    halamanArsip();
+  }
+  if (f.id === 'form-unggah-arsip') jalankanUnggahArsip(f);
+});
+
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+
+  if (a.dataset.aksi === 'reset-arsip') { S.filterArsip = {}; halamanArsip(); }
+
+  if (a.dataset.aksi === 'buka-arsip') {
+    const awal = a.textContent;
+    a.textContent = '...';
+    try {
+      const h = await api('api_ambilArsip', S.token, a.dataset.id);
+      if (h.mime === 'application/pdf') unduhBlob(base64KeBlob(h.base64, h.mime), h.nama);
+      else tampilkanFoto(h.base64, h.mime, h.nama);
+    } catch (err) {
+      info('Gagal membuka berkas.');
+    } finally {
+      a.textContent = awal;
+    }
+  }
+});
+</script>

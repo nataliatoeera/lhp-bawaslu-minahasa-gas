@@ -40,7 +40,8 @@ const STATUS = {
   draft: 'Draft',
   diajukan: 'Diajukan',
   perlu_perbaikan: 'Perlu Perbaikan',
-  terverifikasi: 'Terverifikasi (Final)',
+  terverifikasi: 'Terverifikasi',
+  final: 'Final',
 };
 
 // Dipakai di tahap penomoran. Isi kode Pemilihan yang benar.
@@ -141,6 +142,17 @@ const SKEMA = {
     'waktu',
   ],
   counter: ['tahun', 'terakhir'],
+  arsip: [
+    'id',
+    'lhp_id',
+    'nama_asli',
+    'file_id',
+    'mime',
+    'ukuran',
+    'urutan',
+    'diunggah_oleh',
+    'dibuat',
+  ],
 };
 
 const SEMUA_ = ['pemilu', 'pemilihan', 'pdpb'];
@@ -358,4 +370,11 @@ const LAMPIRAN = {
   MAKS_FOTO: 1536 * 1024,
   MAKS_PDF: 3 * 1024 * 1024,
   MAKS_TOTAL: 25 * 1024 * 1024,
+};
+
+const ARSIP = {
+  MAKS_BERKAS: 40,
+  MAKS_FOTO: 2 * 1024 * 1024,
+  MAKS_PDF: 4 * 1024 * 1024,
+  MAKS_TOTAL: 40 * 1024 * 1024,
 };

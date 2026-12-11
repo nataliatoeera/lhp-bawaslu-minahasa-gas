@@ -28,14 +28,15 @@ function lampiranHtml(d) {
 }
 
 /* ---------- Pemrosesan di browser ---------- */
-async function kecilkanFoto(file) {
+async function kecilkanFoto(file, percobaan, batas) {
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch (e) {
     bmp = await createImageBitmap(file); // browser yang belum mendukung opsi orientasi
   }
-  const percobaan = [[1600, 0.8], [1600, 0.65], [1280, 0.65], [1024, 0.6]];
+  percobaan = percobaan || [[1600, 0.8], [1600, 0.65], [1280, 0.65], [1024, 0.6]];
+  batas = batas || 900 * 1024;
   let blob = null;
   for (const [sisi, mutu] of percobaan) {
     const skala = Math.min(1, sisi / Math.max(bmp.width, bmp.height));
@@ -49,7 +50,7 @@ async function kecilkanFoto(file) {
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(bmp, 0, 0, w, h);
     blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/jpeg', mutu));
-    if (blob && blob.size <= 900 * 1024) break;
+    if (blob && blob.size <= batas) break;
   }
   if (bmp.close) bmp.close();
   if (!blob) throw new Error('gagal');

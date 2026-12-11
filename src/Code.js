@@ -26,6 +26,7 @@ function konfigPublik_() {
     form: FORM,
     kota: APP.KOTA,
     lampiran: LAMPIRAN,
+    arsip: ARSIP,
   };
 }
 
@@ -62,8 +63,10 @@ function menuUntuk_(role) {
       ],
     },
   ];
-  if (['sekretariat', 'admin'].includes(role))
+  if (['sekretariat', 'admin'].includes(role)) {
     menu.push({ id: 'verifikasi', label: 'Verifikasi' });
+    menu.push({ id: 'arsip', label: 'Arsip' });
+  }
   if (role === 'admin') menu.push({ id: 'pengguna', label: 'Pengguna' });
   return menu;
 }

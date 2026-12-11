@@ -130,6 +130,17 @@ function api_ambilLhp(token, id) {
         mime: x.mime,
         ukuran: Number(x.ukuran || 0),
       })),
+    arsip:
+      r.status === 'final'
+        ? Db.semua('arsip')
+            .filter((x) => x.lhp_id === r.id)
+            .map((x) => ({
+              id: x.id,
+              nama: x.nama_asli,
+              mime: x.mime,
+              ukuran: Number(x.ukuran || 0),
+            }))
+        : [],
     izin: {
       ubah: bisaUbah,
       ajukan: bisaUbah,
@@ -137,7 +148,8 @@ function api_ambilLhp(token, id) {
         sekre &&
         r.status === 'diajukan' &&
         (APP.VERIFIKASI_SENDIRI || !milikSendiri),
-      pdf: r.status === 'terverifikasi' && !!r.pdf_file_id,
+      pdf: ['terverifikasi', 'final'].includes(r.status) && !!r.pdf_file_id,
+      unggahArsip: sekre && r.status === 'terverifikasi',
       buatUlangPdf: sekre && r.status === 'terverifikasi' && !r.pdf_file_id,
       lampiran: bisaUbah,
       perbaruiPdf:

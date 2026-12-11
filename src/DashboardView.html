@@ -1,5 +1,5 @@
 <script>
-const WARNA_STATUS = { draft: '#9ca3af', diajukan: '#3b82f6', perlu_perbaikan: '#ef4444', terverifikasi: '#22c55e' };
+const WARNA_STATUS = { draft: '#9ca3af', diajukan: '#3b82f6', perlu_perbaikan: '#ef4444', terverifikasi: '#f59e0b', final: '#16a34a' };
 const WARNA_JENIS = { pemilu: '#4f46e5', pemilihan: '#0d9488', pdpb: '#d97706' };
 const BLN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -56,7 +56,7 @@ async function halamanDashboard(tahun) {
     const d = await api('api_dashboard', S.token, tahun || '');
     const kartu = [
       ['Total LHP', d.total], ['Draft', d.status.draft], ['Menunggu verifikasi', d.status.diajukan],
-      ['Perlu perbaikan', d.status.perlu_perbaikan], ['Terverifikasi (final)', d.status.terverifikasi],
+      ['Perlu perbaikan', d.status.perlu_perbaikan], ['Terverifikasi (menunggu TTD)', d.status.terverifikasi], ['Final', d.status.final],
       ['Dugaan pelanggaran', d.dugaan], ['Potensi sengketa', d.sengketa],
     ];
     const opsiTahun = d.daftarTahun.map((t) => `<option value="${t}" ${t === d.tahun ? 'selected' : ''}>${t}</option>`).join('');

@@ -141,7 +141,7 @@ function api_verifikasiLhp(token, id, aksi, cek, ket, catatan) {
       'LHP lolos verifikasi. Nomor: ' +
       hasil.nomor +
       (pdf
-        ? '. PDF final sudah dibuat.'
+        ? '. PDF sudah dibuat: cetak, tandatangani, lalu unggah di menu Arsip.'
         : '. PDF belum terbentuk.' +
           alasan +
           ' Gunakan tombol "Buat ulang PDF" setelah diperbaiki.'),

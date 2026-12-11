@@ -110,6 +110,7 @@ function api_dashboard(token, tahun) {
     diajukan: 0,
     perlu_perbaikan: 0,
     terverifikasi: 0,
+    final: 0,
   });
   const status = kosongStatus();
   const perJenis = {};
@@ -159,13 +160,11 @@ function api_dashboard(token, tahun) {
       .filter((r) => r.status === 'diajukan')
       .sort((a, b) => (a.diajukan_at || '').localeCompare(b.diajukan_at || ''));
     jumlahAntrian = menunggu.length;
-    antrian = menunggu
-      .slice(0, 5)
-      .map((r) =>
-        Object.assign(ringkas_(r, nama), {
-          hari: hariMenunggu_(r.diajukan_at),
-        }),
-      );
+    antrian = menunggu.slice(0, 5).map((r) =>
+      Object.assign(ringkas_(r, nama), {
+        hari: hariMenunggu_(r.diajukan_at),
+      }),
+    );
   }
 
   return {

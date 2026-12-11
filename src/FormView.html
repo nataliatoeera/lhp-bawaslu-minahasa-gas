@@ -149,20 +149,22 @@ async function halamanDetail(id) {
         <div id="galat-verif"></div>
       </form>` : '';
 
-    const pdf = (d.izin.pdf ? `<button type="button" class="tombol" data-aksi="unduh-pdf" data-id="${esc(d.id)}">Unduh PDF Final</button>`
+    const pdf = (d.izin.pdf ? `<button type="button" class="tombol" data-aksi="unduh-pdf" data-id="${esc(d.id)}">${d.status === 'final' ? 'Unduh PDF' : 'Unduh PDF (untuk ditandatangani)'}</button>`
       : d.izin.buatUlangPdf ? `<button type="button" class="tombol" data-aksi="buat-ulang-pdf" data-id="${esc(d.id)}">Buat ulang PDF</button>` : '')
       + (d.izin.perbaruiPdf ? `<button type="button" class="tombol sekunder" data-aksi="perbarui-pdf" data-id="${esc(d.id)}">Perbarui PDF</button>` : '');
 
     kerangka('LHP ' + (KONFIG.jenis[d.jenis] || ''), `
       <div class="detail-kepala">${badge(d.status)}
         <span class="muted">Nomor: ${esc(d.nomor || 'belum diterbitkan')} · Penyusun: ${esc(d.penyusun)}</span></div>
-      ${d.status === 'terverifikasi' ? '<div class="info">LHP ini sudah final dan terkunci.</div>' : ''}
+      ${d.status === 'terverifikasi' ? '<div class="info">LHP sudah terverifikasi dan bernomor. Cetak PDF, minta tanda tangan, lalu unggah hasilnya di menu Arsip.</div>' : ''}
+      ${d.status === 'final' ? '<div class="info">LHP berstatus Final: berkas bertanda tangan sudah diunggah dan LHP terkunci.</div>' : ''}
       ${d.status === 'perlu_perbaikan' && d.catatan ? `<div class="galat"><b>Catatan verifikator:</b> ${esc(d.catatan)}</div>` : ''}
       <div class="aksi-form">
         ${d.izin.ubah ? `<a href="#" class="tombol sekunder" data-go="ubah:${esc(d.id)}">Ubah</a>` : ''}
         ${d.izin.ajukan ? '<button type="button" class="tombol" data-aksi="ajukan">Ajukan</button>' : ''}
+        ${d.izin.unggahArsip ? `<a href="#" class="tombol sekunder" data-go="arsip-baru:${esc(d.id)}">Unggah LHP bertanda tangan</a>` : ''}
         ${pdf}
-        <a href="#" class="tombol sekunder" data-go="${['verifikasi', 'dashboard'].includes(S.halaman) ? S.halaman : 'lhp:' + esc(d.jenis)}">Kembali</a>
+        <a href="#" class="tombol sekunder" data-go="${['verifikasi', 'dashboard', 'arsip'].includes(S.halaman) ? S.halaman : 'lhp:' + esc(d.jenis)}">Kembali</a>
         
       </div>
       <div id="konfirmasi-ajukan" class="info" hidden>
@@ -170,7 +172,7 @@ async function halamanDetail(id) {
         <button type="button" class="tombol" data-aksi="ajukan-ya" data-id="${esc(d.id)}">Ya, ajukan</button>
         <button type="button" class="tombol sekunder" data-aksi="ajukan-batal">Batal</button>
       </div>
-      <div class="detail">${bagian}${lampiranHtml(d)}${hasil}</div>
+      <div class="detail">${bagian}${lampiranHtml(d)}${arsipHtml(d)}${hasil}</div>
       ${formVerif}`);
   } catch (e) { galatHalaman(e); }
 }

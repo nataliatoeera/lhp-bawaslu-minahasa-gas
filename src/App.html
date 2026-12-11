@@ -141,7 +141,7 @@ function buka(id) {
     if (id === 'beranda') return tampilBeranda();
     if (id.startsWith('peran:')) return tampilLogin(id.slice(6));
     if (!S.token) return tampilBeranda();
-    if (!/^(lihat|ubah|baru):/.test(id)) S.halaman = id;
+    if (!/^(lihat|ubah|baru|arsip-baru)/.test(id)) S.halaman = id;
     simpan('halaman', id);
     if (id === 'dashboard') return halamanDashboard();
     if (id.startsWith('lhp:')) return halamanLhp(id.slice(4));
@@ -151,6 +151,8 @@ function buka(id) {
     if (id.startsWith('lihat:')) return halamanDetail(id.slice(6));
     if (id === 'pengguna') return halamanPengguna();
     if (id === 'sandi') return halamanGantiSandi(false);
+    if (id === 'arsip') return halamanArsip();
+    if (id.startsWith('arsip-baru')) return halamanArsipBaru(id.split(':')[1] || '');
     kerangka(id.charAt(0).toUpperCase() + id.slice(1), '<p class="muted">Halaman ini dikerjakan pada tahap berikutnya.</p>');
 }
 
