@@ -1,0 +1,215 @@
+<script>
+let DP = { daftar: [], peran: [], q: '', status: '' };
+
+const badgeAktif = (p) => `<span class="badge ${p.aktif ? 'b-terverifikasi' : 'b-draft'}">${p.aktif ? 'Aktif' : 'Nonaktif'}</span>${p.wajibGanti ? ' <span class="muted">(sandi sementara)</span>' : ''}`;
+
+function barisPengguna(p) {
+  const saya = p.id === S.pengguna.id;
+  return `<tr>
+    <td>${esc(p.nip)}</td>
+    <td>${esc(p.nama)}${saya ? ' <span class="muted">(Anda)</span>' : ''}</td>
+    <td>${esc(p.jabatan || '-')}</td><td>${esc(p.peran)}</td><td>${badgeAktif(p)}</td>
+    <td class="aksi-baris">
+      <a href="#" data-aksi="pengguna-ubah" data-id="${esc(p.id)}">Ubah</a>
+      ${saya ? '' : `<a href="#" data-aksi="pengguna-aktif" data-id="${esc(p.id)}" data-ke="${p.aktif ? '0' : '1'}">${p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</a>
+      <a href="#" data-aksi="pengguna-reset" data-id="${esc(p.id)}">Reset sandi</a>`}
+    </td></tr>`;
+}
+
+function renderTabelPengguna() {
+  const q = DP.q.toLowerCase().trim();
+  const rows = DP.daftar
+    .filter((p) => !DP.status || (DP.status === 'aktif') === p.aktif)
+    .filter((p) => !q || [p.nip, p.nama, p.jabatan, p.email].join(' ').toLowerCase().includes(q));
+  const el = $('#tabel-pengguna');
+  if (!el) return;
+  el.innerHTML = rows.length
+    ? `<div class="tabel-bungkus"><table>
+        <thead><tr><th>NIP</th><th>Nama</th><th>Jabatan</th><th>Peran</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows.map(barisPengguna).join('')}</tbody></table></div>`
+    : '<p class="muted">Tidak ada pengguna yang cocok.</p>';
+}
+
+async function muatUlangPengguna() {
+  const d = await api('api_daftarPengguna', S.token);
+  DP.daftar = d.pengguna;
+  DP.peran = d.peran;
+  renderTabelPengguna();
+}
+
+async function halamanPengguna() {
+  kerangka('Pengguna', '<p class="muted">Memuat...</p>');
+  try {
+    const d = await api('api_daftarPengguna', S.token);
+    DP.daftar = d.pengguna;
+    DP.peran = d.peran;
+    kerangka('Pengguna', `
+      <div class="alat-dashboard">
+        <input id="cari-pengguna" placeholder="Cari nama, NIP, jabatan, atau email..." value="${esc(DP.q)}" style="max-width:340px">
+        <select id="saring-status" style="width:auto">
+          <option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option>
+        </select>
+        <button type="button" class="tombol" data-aksi="pengguna-tambah">+ Tambah pengguna</button>
+      </div>
+      <div id="panel-pengguna"></div>
+      <div id="tabel-pengguna"></div>`);
+    $('#saring-status').value = DP.status;
+    renderTabelPengguna();
+  } catch (e) { galatHalaman(e); }
+}
+
+function formPengguna(p) {
+  const opsi = DP.peran.slice();
+  if (p && !opsi.some((o) => o.role === p.role)) opsi.push({ role: p.role, label: p.peran });
+  const saya = !!p && p.id === S.pengguna.id;
+  return `<form id="form-pengguna" class="bagian-form" data-id="${esc(p ? p.id : '')}">
+    <h3>${p ? 'Ubah pengguna' : 'Tambah pengguna'}</h3>
+    <div id="galat-pengguna"></div>
+    <label>NIP (dipakai untuk masuk) *<input name="nip" inputmode="numeric" required value="${esc(p ? p.nip : '')}"></label>
+    <label>Nama *<input name="nama" required value="${esc(p ? p.nama : '')}"></label>
+    <label>Jabatan<input name="jabatan" value="${esc(p ? p.jabatan : '')}"></label>
+    <label>Email (opsional)<input name="email" type="email" value="${esc(p ? p.email : '')}"></label>
+    <label>Peran *<select name="role" ${saya ? 'disabled' : ''}>${opsi.map((o) =>
+      `<option value="${esc(o.role)}" ${p && p.role === o.role ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
+    ${saya ? '<p class="muted">Peran akun sendiri tidak bisa diubah.</p>' : ''}
+    ${p ? '' : '<p class="muted">Kata sandi sementara dibuat otomatis dan ditampilkan sekali setelah disimpan. Pengguna wajib menggantinya saat masuk pertama kali.</p>'}
+    <div class="aksi-form">
+      <button class="tombol" type="submit">Simpan</button>
+      <button type="button" class="tombol sekunder" data-aksi="pengguna-tutup">Batal</button>
+    </div>
+  </form>`;
+}
+
+function kotakSandi(judul, nip, sandi) {
+  return `<div class="sandi-sementara">
+    <b>${esc(judul)}</b>
+    <div>NIP: <code>${esc(nip)}</code></div>
+    <div>Kata sandi sementara: <code id="isi-sandi">${esc(sandi)}</code></div>
+    <p class="muted">Catat dan sampaikan kepada pengguna sekarang. Kata sandi ini tidak akan ditampilkan lagi.
+      Pengguna wajib menggantinya saat masuk.</p>
+    <button type="button" class="tombol sekunder" data-aksi="salin-sandi">Salin</button>
+    <button type="button" class="tombol sekunder" data-aksi="tutup-sandi">Selesai</button>
+  </div>`;
+}
+
+/* ---------- Ganti kata sandi sendiri ---------- */
+function halamanGantiSandi(wajib) {
+  const isi = `
+    ${wajib ? '<div class="info">Anda masuk dengan kata sandi sementara. Ganti kata sandi sebelum melanjutkan.</div>' : ''}
+    <div id="galat-sandi"></div>
+    <form id="form-sandi" class="bagian-form">
+      <label>Kata sandi saat ini<input name="lama" type="password" autocomplete="current-password" required></label>
+      <label>Kata sandi baru (minimal 12 karakter)<input name="baru" type="password" autocomplete="new-password" required minlength="12"></label>
+      <label>Ulangi kata sandi baru<input name="ulang" type="password" autocomplete="new-password" required></label>
+      <div class="aksi-form"><button class="tombol" type="submit">Simpan kata sandi</button></div>
+    </form>`;
+  if (!wajib) return kerangka('Kata sandi', isi);
+
+  $('#app').innerHTML = `<main class="halaman-tengah"><div class="panel" style="max-width:440px">
+    <h2>Ganti kata sandi</h2>${isi}
+    <p><a href="#" data-aksi="keluar">Keluar</a></p></div></main>`;
+}
+
+/* ---------- Penanganan ---------- */
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'cari-pengguna') { DP.q = e.target.value; renderTabelPengguna(); }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'saring-status') { DP.status = e.target.value; renderTabelPengguna(); }
+});
+
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+  const aksi = a.dataset.aksi;
+  const id = a.dataset.id;
+
+  if (aksi === 'pengguna-tambah') $('#panel-pengguna').innerHTML = formPengguna(null);
+  if (aksi === 'pengguna-ubah') $('#panel-pengguna').innerHTML = formPengguna(DP.daftar.find((p) => p.id === id));
+  if (aksi === 'pengguna-tutup') $('#panel-pengguna').innerHTML = '';
+  if (aksi === 'tutup-sandi') $('#panel-pengguna').innerHTML = '';
+
+  if (aksi === 'salin-sandi') {
+    const el = $('#isi-sandi');
+    try {
+      await navigator.clipboard.writeText(el.textContent);
+      info('Kata sandi disalin.');
+    } catch (err) {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      info('Teks sudah dipilih. Tekan Ctrl+C untuk menyalin.');
+    }
+  }
+
+  // Konfirmasi dua langkah
+  if (aksi === 'pengguna-aktif' || aksi === 'pengguna-reset') {
+    const teks = aksi === 'pengguna-reset' ? 'Reset kata sandi?' : (a.dataset.ke === '1' ? 'Aktifkan akun?' : 'Nonaktifkan akun?');
+    a.outerHTML = `<span class="konfirmasi">${teks}
+      <a href="#" data-aksi="${aksi}-ya" data-id="${esc(id)}" data-ke="${esc(a.dataset.ke || '')}">Ya</a> ·
+      <a href="#" data-aksi="pengguna-batal">Batal</a></span>`;
+  }
+  if (aksi === 'pengguna-batal') renderTabelPengguna();
+
+  if (aksi === 'pengguna-aktif-ya' || aksi === 'pengguna-reset-ya') {
+    try {
+      const h = aksi === 'pengguna-reset-ya'
+        ? await api('api_resetSandi', S.token, id)
+        : await api('api_aturAktif', S.token, id, a.dataset.ke === '1');
+      if (!h.ok) { $('#pesan').innerHTML = daftarGalat(h.galat); renderTabelPengguna(); return; }
+      await muatUlangPengguna();
+      if (h.sandi) $('#panel-pengguna').innerHTML = kotakSandi('Kata sandi direset', h.nip, h.sandi);
+      else info('Status akun diperbarui.');
+    } catch (err) { galatHalaman(err); }
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+
+  if (f.id === 'form-pengguna') {
+    e.preventDefault();
+    const tombol = f.querySelector('button[type=submit]');
+    const kotak = $('#galat-pengguna');
+    tombol.disabled = true;
+    kotak.innerHTML = '';
+    const data = { nip: f.nip.value, nama: f.nama.value, jabatan: f.jabatan.value, email: f.email.value, role: f.role.value };
+    const id = f.dataset.id;
+    try {
+      const h = id ? await api('api_ubahPengguna', S.token, id, data) : await api('api_buatPengguna', S.token, data);
+      if (!h.ok) { kotak.innerHTML = daftarGalat(h.galat); return; }
+      await muatUlangPengguna();
+      if (h.sandi) $('#panel-pengguna').innerHTML = kotakSandi('Pengguna ditambahkan', h.nip, h.sandi);
+      else { $('#panel-pengguna').innerHTML = ''; info('Data pengguna diperbarui.'); }
+    } catch (err) {
+      kotak.innerHTML = '<div class="galat">Gagal menyimpan. Coba lagi.</div>';
+    } finally {
+      if (tombol.isConnected) tombol.disabled = false;
+    }
+  }
+
+  if (f.id === 'form-sandi') {
+    e.preventDefault();
+    const kotak = $('#galat-sandi');
+    kotak.innerHTML = '';
+    if (f.baru.value !== f.ulang.value) { kotak.innerHTML = daftarGalat(['Ulangi kata sandi baru dengan benar.']); return; }
+
+    const tombol = f.querySelector('button[type=submit]');
+    tombol.disabled = true;
+    try {
+      const h = await api('api_gantiSandi', S.token, f.lama.value, f.baru.value);
+      if (!h.ok) { kotak.innerHTML = daftarGalat(h.galat); return; }
+      S.token = h.token; S.pengguna = h.pengguna; S.menu = h.menu;
+      simpan('token', h.token);
+      await buka('dashboard');
+      info('Kata sandi berhasil diganti.');
+    } catch (err) {
+      kotak.innerHTML = '<div class="galat">Gagal menyimpan. Coba lagi.</div>';
+    } finally {
+      if (tombol.isConnected) tombol.disabled = false;
+    }
+  }
+});
+</script>

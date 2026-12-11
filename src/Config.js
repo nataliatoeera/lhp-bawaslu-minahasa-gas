@@ -64,7 +64,10 @@ const SKEMA = {
     'salt',
     'dibuat',
     'diubah',
+    'ganti_sandi',
+    'sesi_min',
   ],
+  log_admin: ['id', 'waktu', 'admin_id', 'aksi', 'target_id', 'keterangan'],
   lhp: [
     'id',
     'jenis',

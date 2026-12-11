@@ -68,9 +68,10 @@ function menuUntuk_(role) {
   return menu;
 }
 
-function butuhSesi_(token) {
+function butuhSesi_(token, bolehWajibGanti) {
   const u = Auth.pakai(token);
   if (!u) throw new Error('SESI_HABIS');
+  if (u.ganti_sandi === '1' && !bolehWajibGanti) throw new Error('GANTI_SANDI');
   return u;
 }
 

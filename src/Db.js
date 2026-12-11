@@ -62,6 +62,10 @@ const Db = {
     const nilai = sh.getDataRange().getValues();
     const kolom = nilai[0];
     const ik = kolom.indexOf(kunci);
+    Object.keys(patch).forEach((k) => {
+      if (kolom.indexOf(k) === -1)
+        throw new Error('Kolom tidak ada: ' + k + '. Jalankan setup().');
+    });
     for (let i = 1; i < nilai.length; i++) {
       if (String(nilai[i][ik]) === String(nilaiKunci)) {
         kolom.forEach((k, j) => {

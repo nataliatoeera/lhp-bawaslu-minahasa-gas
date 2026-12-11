@@ -45,7 +45,7 @@ function api_login(nip, password, peran) {
 }
 
 function api_saya(token) {
-  const u = butuhSesi_(token);
+  const u = butuhSesi_(token, true);
   return { pengguna: Auth.publik(u), menu: menuUntuk_(u.role) };
 }
 

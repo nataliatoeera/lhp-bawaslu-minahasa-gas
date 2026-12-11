@@ -220,3 +220,32 @@ function setelUlangTemplate() {
     'Template akan dibuat ulang saat dibutuhkan, atau jalankan siapkanTemplate().',
   );
 }
+
+// Darurat: ganti kata sandi akun yang sudah ada. Isi U_NIP dan U_PASSWORD di Script Properties.
+function setSandiPengguna() {
+  wajibModeSetup_();
+  const p = PropertiesService.getScriptProperties();
+  const nip = String(p.getProperty('U_NIP') || '').replace(/\s+/g, '');
+  const sandi = p.getProperty('U_PASSWORD');
+  if (!nip || !sandi)
+    throw new Error('Isi U_NIP dan U_PASSWORD di Script Properties.');
+  if (sandi.length < 12) throw new Error('Password minimal 12 karakter.');
+
+  dalamKunci_(() => {
+    const u = Db.cari('users', 'nip', nip);
+    if (!u) throw new Error('NIP tidak ditemukan.');
+    const salt = Auth.garam();
+    Db.ubah('users', 'id', u.id, {
+      hash: Auth.hash(sandi, salt),
+      salt: salt,
+      aktif: '1',
+      ganti_sandi: '',
+      sesi_min: String(Date.now()),
+      diubah: new Date().toISOString(),
+    });
+    CacheService.getScriptCache().remove('gagal:' + nip);
+  });
+
+  p.deleteProperty('U_PASSWORD');
+  Logger.log('Kata sandi diganti untuk NIP ' + nip);
+}

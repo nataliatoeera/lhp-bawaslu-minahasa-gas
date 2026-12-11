@@ -22,7 +22,9 @@ function api(nama, ...args) {
     google.script.run
       .withSuccessHandler(ok)
       .withFailureHandler((e) => {
-        if (String((e && e.message) || e).includes('SESI_HABIS')) keluarLokal('Sesi berakhir. Silakan masuk lagi.');
+        const m = String((e && e.message) || e);
+        if (m.includes('SESI_HABIS')) keluarLokal('Sesi berakhir. Silakan masuk lagi.');
+        else if (m.includes('GANTI_SANDI')) halamanGantiSandi(true);
         gagal(e);
       })[nama](...args);
   });
@@ -88,6 +90,7 @@ async function kirimLogin(form) {
     if (!h.ok) { galat.textContent = h.pesan; galat.hidden = false; return; }
     S.token = h.token; S.pengguna = h.pengguna; S.menu = h.menu;
     simpan('token', h.token);
+    if (h.pengguna.wajibGanti) return halamanGantiSandi(true);
     buka('dashboard');
   } catch (e) {
     galat.textContent = 'Tidak dapat menghubungi server. Coba lagi.'; galat.hidden = false;
@@ -113,7 +116,7 @@ function kerangka(judul, isi) {
       ${LOGO ? `<img class="logo-kecil" src="${LOGO}" alt="Bawaslu Minahasa">` : ''}
       <button class="hamburger" data-aksi="nav" aria-label="Menu">☰</button>
       <nav class="nav" id="nav">${navHtml()}</nav>
-      <div class="pengguna"><span>${esc(S.pengguna.nama)}<small>${esc(S.pengguna.peran)}</small></span><a href="#" data-aksi="keluar">Keluar</a></div>
+      <div class="pengguna"><span>${esc(S.pengguna.nama)}<small>${esc(S.pengguna.peran)}</small></span><span><a href="#" data-go="sandi">Kata sandi</a> · <a href="#" data-aksi="keluar">Keluar</a></span></div>
     </div></header>
     <main class="isi"><h1>${esc(judul)}</h1><div id="pesan"></div>${isi}</main>`;
 }
@@ -127,7 +130,7 @@ function info(teks) {
 
 function galatHalaman(e) {
   const m = String((e && e.message) || e);
-  if (m.includes('SESI_HABIS')) return;
+  if (m.includes('SESI_HABIS') || m.includes('GANTI_SANDI')) return;
   const teks = m.includes('DILARANG') ? 'Anda tidak berhak melakukan ini.'
     : m.includes('TIDAK_ADA') ? 'Data tidak ditemukan.' : 'Gagal memuat data. Coba lagi.';
   const el = $('#hasil') || $('#pesan');
@@ -146,6 +149,8 @@ function buka(id) {
     if (id.startsWith('baru:')) return halamanForm(id.slice(5), null);
     if (id.startsWith('ubah:')) return halamanForm(null, id.slice(5));
     if (id.startsWith('lihat:')) return halamanDetail(id.slice(6));
+    if (id === 'pengguna') return halamanPengguna();
+    if (id === 'sandi') return halamanGantiSandi(false);
     kerangka(id.charAt(0).toUpperCase() + id.slice(1), '<p class="muted">Halaman ini dikerjakan pada tahap berikutnya.</p>');
 }
 
@@ -218,6 +223,7 @@ document.addEventListener('submit', (e) => {
   try {
     const h = await api('api_saya', t);
     S.token = t; S.pengguna = h.pengguna; S.menu = h.menu;
+    if (h.pengguna.wajibGanti) return halamanGantiSandi(true);
     buka(baca('halaman') || 'dashboard');
   } catch (e) { tampilBeranda(); }
 })();
