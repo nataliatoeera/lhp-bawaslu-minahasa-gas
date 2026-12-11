@@ -138,6 +138,7 @@ function buka(id) {
     if (id === 'beranda') return tampilBeranda();
     if (id.startsWith('peran:')) return tampilLogin(id.slice(6));
     if (!S.token) return tampilBeranda();
+    if (!/^(lihat|ubah|baru):/.test(id)) S.halaman = id;
     simpan('halaman', id);
     if (id === 'dashboard') return halamanDashboard();
     if (id.startsWith('lhp:')) return halamanLhp(id.slice(4));
@@ -146,17 +147,6 @@ function buka(id) {
     if (id.startsWith('ubah:')) return halamanForm(null, id.slice(5));
     if (id.startsWith('lihat:')) return halamanDetail(id.slice(6));
     kerangka(id.charAt(0).toUpperCase() + id.slice(1), '<p class="muted">Halaman ini dikerjakan pada tahap berikutnya.</p>');
-}
-
-/* ---------- Halaman ---------- */
-async function halamanDashboard() {
-  kerangka('Dashboard', '<p class="muted">Memuat...</p>');
-  try {
-    const d = await api('api_ringkasan', S.token);
-    const kartu = [['Total LHP', d.total], ['Draft', d.status.draft], ['Menunggu verifikasi', d.status.diajukan],
-      ['Perlu perbaikan', d.status.perlu_perbaikan], ['Terverifikasi (final)', d.status.terverifikasi]];
-    kerangka('Dashboard', `<div class="stat-grid">${kartu.map(([l, n]) => `<div class="stat"><div class="muted">${esc(l)}</div><div class="angka">${n}</div></div>`).join('')}</div>`);
-  } catch (e) { galatHalaman(e); }
 }
 
 function tabelLhp(rows, tautan = 'Lihat') {
@@ -182,6 +172,7 @@ async function halamanLhp(jenis) {
       <button class="tombol" type="submit">Cari</button>
       <button class="tombol sekunder" type="button" data-aksi="reset" data-jenis="${esc(jenis)}">Reset</button>
       <a href="#" class="tombol sekunder" data-go="baru:${esc(jenis)}">+ Buat LHP</a>
+            <button class="tombol sekunder" type="button" data-aksi="ekspor" data-jenis="${esc(jenis)}">Ekspor CSV</button>
     </form>
     <div id="hasil"><p class="muted">Memuat...</p></div>`);
   try { $('#hasil').innerHTML = tabelLhp(await api('api_daftarLhp', S.token, jenis, f)); } catch (e) { galatHalaman(e); }

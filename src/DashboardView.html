@@ -1,0 +1,109 @@
+<script>
+const WARNA_STATUS = { draft: '#9ca3af', diajukan: '#3b82f6', perlu_perbaikan: '#ef4444', terverifikasi: '#22c55e' };
+const WARNA_JENIS = { pemilu: '#4f46e5', pemilihan: '#0d9488', pdpb: '#d97706' };
+const BLN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function panelJenis(j, p) {
+  const stat = Object.keys(KONFIG.status);
+  const bar = p.total
+    ? `<div class="bar-status">${stat.filter((s) => p.status[s]).map((s) =>
+        `<span style="width:${(p.status[s] / p.total) * 100}%;background:${WARNA_STATUS[s]}" title="${esc(KONFIG.status[s])}: ${p.status[s]}"></span>`).join('')}</div>`
+    : '<div class="bar-status"></div>';
+  const legenda = stat.map((s) =>
+    `<li><i style="background:${WARNA_STATUS[s]}"></i>${esc(KONFIG.status[s])}<b>${p.status[s]}</b></li>`).join('');
+  const tambahan = j !== 'pdpb'
+    ? `<div class="muted">Dugaan pelanggaran: <b>${p.dugaan}</b> · Potensi sengketa: <b>${p.sengketa}</b></div>` : '';
+
+  return `<div class="panel-jenis">
+    <div class="panel-kepala"><h3>${esc(KONFIG.jenis[j])}</h3><span class="angka">${p.total}</span></div>
+    ${bar}<ul class="legenda">${legenda}</ul>${tambahan}
+    <a href="#" data-go="lhp:${esc(j)}">Lihat daftar</a></div>`;
+}
+
+function grafikBulan(bulan) {
+  const total = bulan.map((b) => b.pemilu + b.pemilihan + b.pdpb);
+  const maks = Math.max(1, ...total);
+  const kolom = bulan.map((b, i) => {
+    const segmen = Object.keys(KONFIG.jenis).filter((j) => b[j]).map((j) =>
+      `<span class="seg" style="flex:${b[j]};background:${WARNA_JENIS[j]}" title="${esc(KONFIG.jenis[j])}: ${b[j]}"></span>`).join('');
+    return `<div class="kol-bulan">
+      <div class="nilai">${total[i] || ''}</div>
+      <div class="area"><div class="batang" style="height:${(total[i] / maks) * 100}%">${segmen}</div></div>
+      <div>${BLN_PENDEK[i]}</div></div>`;
+  }).join('');
+  const legenda = Object.keys(KONFIG.jenis).map((j) =>
+    `<span><i style="background:${WARNA_JENIS[j]}"></i>${esc(KONFIG.jenis[j])}</span>`).join('');
+  return `<div class="grafik-bulan">${kolom}</div><div class="legenda-jenis">${legenda}</div>`;
+}
+
+function tabelAntrian(d) {
+  const isi = d.antrian.length
+    ? `<div class="tabel-bungkus"><table>
+        <thead><tr><th>Jenis</th><th>Ringkasan</th><th>Penyusun</th><th>Menunggu</th><th></th></tr></thead>
+        <tbody>${d.antrian.map((r) => `<tr>
+          <td>${esc(KONFIG.jenis[r.jenis] || r.jenis)}</td><td>${esc(r.ringkasan)}</td><td>${esc(r.penyusun)}</td>
+          <td class="${r.hari >= d.batasHari ? 'terlambat' : ''}">${r.hari} hari</td>
+          <td><a href="#" data-go="lihat:${esc(r.id)}">Periksa</a></td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted">Tidak ada LHP yang menunggu verifikasi.</p>';
+  const sebagian = d.jumlahAntrian > d.antrian.length ? ` (${d.antrian.length} dari ${d.jumlahAntrian})` : '';
+  return `<section class="detail-bagian"><h3>Antrian verifikasi terlama${sebagian}</h3>${isi}
+    <p class="muted">Merah = menunggu ${d.batasHari} hari atau lebih.</p></section>`;
+}
+
+async function halamanDashboard(tahun) {
+  kerangka('Dashboard', '<p class="muted">Memuat...</p>');
+  try {
+    const d = await api('api_dashboard', S.token, tahun || '');
+    const kartu = [
+      ['Total LHP', d.total], ['Draft', d.status.draft], ['Menunggu verifikasi', d.status.diajukan],
+      ['Perlu perbaikan', d.status.perlu_perbaikan], ['Terverifikasi (final)', d.status.terverifikasi],
+      ['Dugaan pelanggaran', d.dugaan], ['Potensi sengketa', d.sengketa],
+    ];
+    const opsiTahun = d.daftarTahun.map((t) => `<option value="${t}" ${t === d.tahun ? 'selected' : ''}>${t}</option>`).join('');
+
+    kerangka('Dashboard', `
+      <div class="alat-dashboard">
+        <label class="inline">Tahun <select id="pilih-tahun">${opsiTahun}</select></label>
+        <button type="button" class="tombol sekunder" data-aksi="ekspor-tahun" data-tahun="${d.tahun}">Ekspor rekap ${d.tahun} (CSV)</button>
+      </div>
+      <div class="stat-grid">${kartu.map(([l, n]) => `<div class="stat"><div class="muted">${esc(l)}</div><div class="angka">${n}</div></div>`).join('')}</div>
+      <div class="jenis-grid">${Object.keys(KONFIG.jenis).map((j) => panelJenis(j, d.perJenis[j])).join('')}</div>
+      <div class="grafik"><h3>Tren bulanan ${d.tahun}</h3>${grafikBulan(d.bulan)}</div>
+      ${d.antrian ? tabelAntrian(d) : ''}`);
+  } catch (e) { galatHalaman(e); }
+}
+
+/* ---------- Ekspor ---------- */
+async function jalankanEkspor(tombol, jenis, filter) {
+  const awal = tombol.textContent;
+  tombol.disabled = true;
+  tombol.textContent = 'Menyiapkan...';
+  try {
+    const h = await api('api_ekspor', S.token, jenis || '', filter);
+    if (!h.jumlah) { info('Tidak ada data untuk diekspor.'); return; }
+    // BOM agar Excel membaca UTF-8 dengan benar
+    unduhBlob(new Blob(['\ufeff' + h.csv], { type: 'text/csv;charset=utf-8' }), h.nama);
+    info(h.jumlah + ' baris diekspor.');
+  } catch (e) {
+    info('Gagal membuat berkas ekspor. Coba lagi.');
+  } finally {
+    if (tombol.isConnected) { tombol.disabled = false; tombol.textContent = awal; }
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+
+  if (a.dataset.aksi === 'ekspor') {
+    const f = $('#form-cari');
+    const filter = f ? { q: f.q.value, dari: f.dari.value, sampai: f.sampai.value, status: f.status.value } : {};
+    jalankanEkspor(a, a.dataset.jenis, filter);
+  }
+  if (a.dataset.aksi === 'ekspor-tahun') jalankanEkspor(a, '', { tahun: a.dataset.tahun });
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'pilih-tahun') halamanDashboard(e.target.value);
+});
+</script>

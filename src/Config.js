@@ -6,6 +6,8 @@ const APP = {
   SESI_DETIK: 21600, // batas maksimum CacheService (6 jam)
   GAGAL_LOGIN_MAKS: 5,
   KUNCI_DETIK: 900, // kunci 15 menit setelah terlalu banyak percobaan
+  BATAS_HARI: 3, // antrian verifikasi ditandai merah jika menunggu sejak sekian hari
+  CSV_PEMISAH: ';', // ubah ke ',' jika Excel di komputer Anda memakai pengaturan regional Inggris
 };
 
 // tampil:false = disembunyikan (tidak dihapus). kartu:false = tidak berbentuk kartu.

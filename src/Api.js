@@ -54,57 +54,10 @@ function api_keluar(token) {
   return true;
 }
 
-function api_ringkasan(token) {
-  const u = butuhSesi_(token);
-  const rows = Db.semua('lhp').filter((r) => bolehLihat_(u, r));
-  const status = {
-    draft: 0,
-    diajukan: 0,
-    perlu_perbaikan: 0,
-    terverifikasi: 0,
-  };
-  const jenis = { pemilu: 0, pemilihan: 0, pdpb: 0 };
-  rows.forEach((r) => {
-    if (status[r.status] !== undefined) status[r.status]++;
-    if (jenis[r.jenis] !== undefined) jenis[r.jenis]++;
-  });
-  return { total: rows.length, status, jenis };
-}
-
 function api_daftarLhp(token, jenis, f) {
   const u = butuhSesi_(token);
-  f = f || {};
-  const nama = {};
-  Db.semua('users').forEach((x) => (nama[x.id] = x.nama));
-  const q = String(f.q || '')
-    .toLowerCase()
-    .trim();
-
-  return Db.semua('lhp')
-    .filter((r) => bolehLihat_(u, r))
-    .filter((r) => !jenis || r.jenis === jenis)
-    .filter((r) => !f.status || r.status === f.status)
-    .filter((r) => !f.dari || (r.tanggal_selesai || r.tanggal_mulai) >= f.dari)
-    .filter((r) => !f.sampai || r.tanggal_mulai <= f.sampai)
-    .filter(
-      (r) =>
-        !q ||
-        [
-          r.nomor_lhp,
-          teks_(r.tujuan),
-          teks_(r.uraian_hasil),
-          r.tempat,
-          r.pengawas,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(q),
-    )
-    .sort(
-      (a, b) =>
-        (b.tanggal_mulai || '').localeCompare(a.tanggal_mulai || '') ||
-        Number(b.id) - Number(a.id),
-    )
+  const nama = namaPengguna_();
+  return saring_(u, jenis, f)
     .slice(0, 100)
     .map((r) => ringkas_(r, nama));
 }

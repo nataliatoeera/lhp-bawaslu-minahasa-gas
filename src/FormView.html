@@ -162,7 +162,8 @@ async function halamanDetail(id) {
         ${d.izin.ubah ? `<a href="#" class="tombol sekunder" data-go="ubah:${esc(d.id)}">Ubah</a>` : ''}
         ${d.izin.ajukan ? '<button type="button" class="tombol" data-aksi="ajukan">Ajukan</button>' : ''}
         ${pdf}
-        <a href="#" class="tombol sekunder" data-go="${S.halaman === 'verifikasi' ? 'verifikasi' : 'lhp:' + esc(d.jenis)}">Kembali</a>
+        <a href="#" class="tombol sekunder" data-go="${['verifikasi', 'dashboard'].includes(S.halaman) ? S.halaman : 'lhp:' + esc(d.jenis)}">Kembali</a>
+        
       </div>
       <div id="konfirmasi-ajukan" class="info" hidden>
         Ajukan LHP ini untuk verifikasi? Setelah diajukan, LHP tidak bisa diubah.
