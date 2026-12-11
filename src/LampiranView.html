@@ -1,0 +1,191 @@
+<script>
+const ukuranTeks = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+
+function lampiranHtml(d) {
+  const L = KONFIG.lampiran;
+  const daftar = d.lampiran.length
+    ? `<ul class="lampiran-daftar">${d.lampiran.map((l) => {
+        const pdf = l.mime === 'application/pdf';
+        return `<li><span class="tipe">${pdf ? 'PDF' : 'Foto'}</span>
+          <span class="lampiran-nama">${esc(l.nama)}</span>
+          <span class="muted">${ukuranTeks(l.ukuran)}</span>
+          <a href="#" data-aksi="buka-berkas" data-id="${esc(l.id)}">${pdf ? 'Unduh' : 'Lihat'}</a>
+          ${d.izin.lampiran ? `<a href="#" class="tautan-hapus" data-aksi="hapus-lampiran" data-id="${esc(l.id)}" data-lhp="${esc(d.id)}">Hapus</a>` : ''}</li>`;
+      }).join('')}</ul>`
+    : '<p class="muted">Belum ada lampiran.</p>';
+
+  const unggah = d.izin.lampiran ? `
+    <div class="unggah">
+      <input type="file" id="berkas" multiple accept="image/*,application/pdf">
+      <button type="button" class="tombol" data-aksi="unggah" data-lhp="${esc(d.id)}">Unggah</button>
+      <p class="muted">Foto dikecilkan otomatis sebelum diunggah. PDF maksimal ${ukuranTeks(L.MAKS_PDF)}.
+        Maksimal ${L.MAKS_BERKAS} berkas per LHP. Foto di sini akan masuk ke halaman dokumentasi PDF final,
+        jadi unggah sebelum LHP diajukan.</p>
+      <div id="progres-unggah"></div>
+    </div>` : '';
+
+  return `<section class="detail-bagian"><h3>Lampiran</h3>${daftar}${unggah}</section>`;
+}
+
+/* ---------- Pemrosesan di browser ---------- */
+async function kecilkanFoto(file) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch (e) {
+    bmp = await createImageBitmap(file); // browser yang belum mendukung opsi orientasi
+  }
+  const percobaan = [[1600, 0.8], [1600, 0.65], [1280, 0.65], [1024, 0.6]];
+  let blob = null;
+  for (const [sisi, mutu] of percobaan) {
+    const skala = Math.min(1, sisi / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * skala));
+    const h = Math.max(1, Math.round(bmp.height * skala));
+    const kanvas = document.createElement('canvas');
+    kanvas.width = w;
+    kanvas.height = h;
+    const ctx = kanvas.getContext('2d');
+    ctx.fillStyle = '#fff'; // PNG transparan -> latar putih
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/jpeg', mutu));
+    if (blob && blob.size <= 900 * 1024) break;
+  }
+  if (bmp.close) bmp.close();
+  if (!blob) throw new Error('gagal');
+  return blob;
+}
+
+const keBase64 = (blob) => new Promise((ok, gagal) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(',')[1]);
+  r.onerror = gagal;
+  r.readAsDataURL(blob);
+});
+
+function base64KeBlob(b64, mime) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function unduhBlob(blob, nama) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nama;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function tampilkanFoto(b64, mime, nama) {
+  tutupFoto();
+  const el = document.createElement('div');
+  el.className = 'overlay';
+  el.innerHTML = `<div class="overlay-isi">
+      <div class="overlay-kepala"><span>${esc(nama)}</span>
+        <button type="button" class="tombol sekunder" data-aksi="tutup-foto">Tutup</button></div>
+      <img src="data:${esc(mime)};base64,${b64}" alt="${esc(nama)}"></div>`;
+  el.addEventListener('click', (e) => { if (e.target === el) tutupFoto(); });
+  document.body.appendChild(el);
+}
+
+function tutupFoto() {
+  const el = $('.overlay');
+  if (el) el.remove();
+}
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupFoto(); });
+
+/* ---------- Unggah berurutan ---------- */
+async function jalankanUnggah(lhpId, tombol) {
+  const files = [...$('#berkas').files];
+  const progres = $('#progres-unggah');
+  if (!files.length) {
+    progres.innerHTML = '<div class="galat">Pilih berkas terlebih dahulu.</div>';
+    return;
+  }
+
+  tombol.disabled = true;
+  const galat = [];
+  let berhasil = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    progres.innerHTML = `<div class="info">Mengunggah ${i + 1} dari ${files.length}: ${esc(f.name)} ...</div>`;
+
+    let blob = f;
+    let nama = f.name;
+    if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+      if (f.size > KONFIG.lampiran.MAKS_PDF) { galat.push(f.name + ': PDF melebihi ' + ukuranTeks(KONFIG.lampiran.MAKS_PDF) + '.'); continue; }
+    } else if (f.type.startsWith('image/')) {
+      try {
+        blob = await kecilkanFoto(f);
+        nama = f.name.replace(/\.[^.]*$/, '') + '.jpg';
+      } catch (e) {
+        galat.push(f.name + ': foto tidak dapat diproses (gunakan JPG atau PNG).');
+        continue;
+      }
+    } else {
+      galat.push(f.name + ': hanya foto dan PDF yang diperbolehkan.');
+      continue;
+    }
+
+    try {
+      const h = await api('api_unggahLampiran', S.token, lhpId, nama, await keBase64(blob));
+      if (h.ok) berhasil++; else galat.push(...h.galat);
+    } catch (e) {
+      galat.push(f.name + ': gagal diunggah.');
+    }
+  }
+
+  await halamanDetail(lhpId);
+  const p = $('#pesan');
+  if (p) {
+    p.innerHTML = (berhasil ? `<div class="info">${berhasil} berkas berhasil diunggah.</div>` : '') + (galat.length ? daftarGalat(galat) : '');
+  }
+}
+
+/* ---------- Klik ---------- */
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-aksi]');
+  if (!a) return;
+  const aksi = a.dataset.aksi;
+
+  if (aksi === 'unggah') jalankanUnggah(a.dataset.lhp, a);
+  if (aksi === 'tutup-foto') tutupFoto();
+
+  if (aksi === 'buka-berkas') {
+    const awal = a.textContent;
+    a.textContent = '...';
+    try {
+      const h = await api('api_ambilBerkas', S.token, a.dataset.id);
+      if (h.mime === 'application/pdf') unduhBlob(base64KeBlob(h.base64, h.mime), h.nama);
+      else tampilkanFoto(h.base64, h.mime, h.nama);
+    } catch (err) {
+      info('Gagal membuka berkas.');
+    } finally {
+      a.textContent = awal;
+    }
+  }
+
+  if (aksi === 'hapus-lampiran') {
+    a.outerHTML = `<span class="tautan-hapus">Hapus berkas ini?
+      <a href="#" data-aksi="hapus-ya" data-id="${esc(a.dataset.id)}" data-lhp="${esc(a.dataset.lhp)}">Ya</a> ·
+      <a href="#" data-aksi="hapus-batal" data-lhp="${esc(a.dataset.lhp)}">Batal</a></span>`;
+  }
+  if (aksi === 'hapus-batal') halamanDetail(a.dataset.lhp);
+  if (aksi === 'hapus-ya') {
+    try {
+      await api('api_hapusLampiran', S.token, a.dataset.id);
+      await halamanDetail(a.dataset.lhp);
+      info('Lampiran dihapus.');
+    } catch (err) {
+      galatHalaman(err);
+    }
+  }
+});
+</script>

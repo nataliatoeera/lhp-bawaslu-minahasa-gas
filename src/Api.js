@@ -169,6 +169,14 @@ function api_ambilLhp(token, id) {
         sesuai: c.sesuai === '1',
         keterangan: c.keterangan,
       })),
+    lampiran: Db.semua('lampiran')
+      .filter((x) => x.lhp_id === r.id)
+      .map((x) => ({
+        id: x.id,
+        nama: x.nama_asli,
+        mime: x.mime,
+        ukuran: Number(x.ukuran || 0),
+      })),
     izin: {
       ubah: bisaUbah,
       ajukan: bisaUbah,
@@ -178,6 +186,7 @@ function api_ambilLhp(token, id) {
         (APP.VERIFIKASI_SENDIRI || !milikSendiri),
       pdf: r.status === 'terverifikasi' && !!r.pdf_file_id,
       buatUlangPdf: sekre && r.status === 'terverifikasi' && !r.pdf_file_id,
+      lampiran: bisaUbah,
     },
   };
 }

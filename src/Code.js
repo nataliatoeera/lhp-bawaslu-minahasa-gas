@@ -25,6 +25,7 @@ function konfigPublik_() {
       })),
     form: FORM,
     kota: APP.KOTA,
+    lampiran: LAMPIRAN,
   };
 }
 

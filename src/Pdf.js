@@ -541,13 +541,18 @@ function isiDokumen_(doc, r) {
       sesudah: 8,
     });
     foto.forEach((x) => {
-      const p = body.appendParagraph('');
-      gaya_(p, { rata: CENTER, sesudah: 8 });
-      const im = p.appendInlineImage(DriveApp.getFileById(x.file_id).getBlob());
-      const w = im.getWidth();
-      const h = im.getHeight();
-      const skala = Math.min(400 / w, 280 / h, 1);
-      im.setWidth(Math.round(w * skala)).setHeight(Math.round(h * skala));
+      try {
+        const blob = DriveApp.getFileById(x.file_id).getBlob();
+        const p = body.appendParagraph('');
+        gaya_(p, { rata: CENTER, sesudah: 8 });
+        const im = p.appendInlineImage(blob);
+        const w = im.getWidth();
+        const h = im.getHeight();
+        const skala = Math.min(400 / w, 280 / h, 1);
+        im.setWidth(Math.round(w * skala)).setHeight(Math.round(h * skala));
+      } catch (err) {
+        console.error('Foto dilewati: ' + x.id, err);
+      }
     });
   }
 }

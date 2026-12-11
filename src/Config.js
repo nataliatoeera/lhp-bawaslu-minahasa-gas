@@ -347,3 +347,10 @@ const CHECKLIST = [
 function checklistJenis_(jenis) {
   return CHECKLIST.filter((b) => !b.jenis || b.jenis.includes(jenis));
 }
+
+const LAMPIRAN = {
+  MAKS_BERKAS: 20,
+  MAKS_FOTO: 1536 * 1024,
+  MAKS_PDF: 3 * 1024 * 1024,
+  MAKS_TOTAL: 25 * 1024 * 1024,
+};

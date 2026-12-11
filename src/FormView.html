@@ -168,7 +168,7 @@ async function halamanDetail(id) {
         <button type="button" class="tombol" data-aksi="ajukan-ya" data-id="${esc(d.id)}">Ya, ajukan</button>
         <button type="button" class="tombol sekunder" data-aksi="ajukan-batal">Batal</button>
       </div>
-      <div class="detail">${bagian}${hasil}</div>
+      <div class="detail">${bagian}${lampiranHtml(d)}${hasil}</div>
       ${formVerif}`);
   } catch (e) { galatHalaman(e); }
 }
@@ -314,7 +314,7 @@ document.addEventListener('submit', async (e) => {
       return;
     }
     await buka('lihat:' + h.id);
-    info('Draft berhasil disimpan.');
+    info('Draft berhasil disimpan. Tambahkan lampiran di bagian Lampiran, lalu klik Ajukan.');
   } catch (err) {
     kotak.innerHTML = '<div class="galat">Gagal menyimpan. Coba lagi.</div>';
   } finally {

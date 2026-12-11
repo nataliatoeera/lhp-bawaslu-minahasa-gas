@@ -75,6 +75,19 @@ const Db = {
     }
     return false;
   },
+
+  hapus(nama, kunci, nilaiKunci) {
+    const sh = this.sheet(nama);
+    const nilai = sh.getDataRange().getValues();
+    const ik = nilai[0].indexOf(kunci);
+    for (let i = 1; i < nilai.length; i++) {
+      if (String(nilai[i][ik]) === String(nilaiKunci)) {
+        sh.deleteRow(i + 1);
+        return true;
+      }
+    }
+    return false;
+  },
 };
 
 // Semua penulisan dan penomoran dibungkus ini agar dua orang tidak bentrok
