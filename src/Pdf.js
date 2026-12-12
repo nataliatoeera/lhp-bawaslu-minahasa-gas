@@ -273,7 +273,7 @@ function isiSel_(sel, spec) {
 
   if (spec.teks !== undefined) {
     const baris = String(spec.teks).split('\n');
-    awal.setText(baris[0]);
+    if (baris[0]) awal.setText(baris[0]);
     gaya_(awal);
     baris.slice(1).forEach((b) => gaya_(sel.appendParagraph(b)));
     return;
